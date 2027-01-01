@@ -6,54 +6,199 @@
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    padding: 16px;
+    padding: 18px 16px;
     background: var(--background);
     color: var(--foreground);
-    font-family: var(--font-sans, system-ui, sans-serif);
+    font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
     font-size: 13px;
     line-height: 1.5;
   }
-  h2 { margin: 0 0 6px; font-size: 16px; }
-  p { margin: 0 0 12px; color: var(--text-muted); }
-  .card {
-    padding: 12px;
-    border-radius: 10px;
+
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .badge {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
     border: 1px solid var(--border);
     background: var(--surface-subtle);
-    margin-bottom: 10px;
+    display: grid;
+    place-items: center;
+    color: var(--accent);
+    flex-shrink: 0;
   }
-  code {
-    display: block;
-    margin-top: 6px;
-    padding: 6px 8px;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    background: var(--background);
-    font-family: var(--font-mono, ui-monospace, monospace);
+  .title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .subtitle {
+    margin: 1px 0 0;
     font-size: 12px;
+    color: var(--text-muted);
   }
-  .tag {
-    display: inline-block;
+
+  .section {
+    margin-top: 14px;
+  }
+  .section-label {
     font-size: 11px;
     font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    margin: 0 0 8px;
+  }
+
+  .prompts {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .prompt {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    color: var(--foreground);
+    font-family: inherit;
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 120ms ease, background 120ms ease;
+  }
+  .prompt:hover {
+    border-color: var(--accent);
+  }
+  .prompt-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .prompt-meta {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 11px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+  .prompt.copied .prompt-meta {
     color: var(--accent);
-    margin-bottom: 4px;
+  }
+
+  .req-card {
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .req-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .req-row + .req-row {
+    margin-top: 4px;
+  }
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+    transform: translateY(-1px);
+  }
+  code {
+    display: inline;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 11.5px;
   }
 </style>
 </head>
 <body>
-  <h2>Git &amp; PR Control Center</h2>
-  <p>Interactive MCP App views for git status, recent commits, worktrees, and GitHub PRs.</p>
-  <div class="card">
-    <span class="tag">Try in chat</span>
-    <code>Show git status for this repo</code>
-    <code>Show recent commits in this repo</code>
-    <code>List git worktrees for this repo</code>
-    <code>List open PRs for this repo</code>
+  <div class="header">
+    <div class="badge" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>
+      </svg>
+    </div>
+    <div>
+      <h2 class="title">Git &amp; PR Control Center</h2>
+      <p class="subtitle">Read-only MCP App views for status, commits, diffs, worktrees, and PRs.</p>
+    </div>
   </div>
-  <div class="card">
-    <span class="tag">Requirements</span>
-    <p style="margin:0">Uses local <code>git</code> CLI. <code>list_prs</code> uses GitHub CLI (<code>gh</code>) if installed and authenticated.</p>
+
+  <div class="section">
+    <p class="section-label">Try in chat · click to copy</p>
+    <div class="prompts">
+      <button class="prompt" type="button" data-prompt="Show git status for this repo">
+        <span class="prompt-text">Show git status for this repo</span>
+        <span class="prompt-meta">git_status</span>
+      </button>
+      <button class="prompt" type="button" data-prompt="Show recent commits in this repo">
+        <span class="prompt-text">Show recent commits in this repo</span>
+        <span class="prompt-meta">git_log</span>
+      </button>
+      <button class="prompt" type="button" data-prompt="Explain commit HEAD in this repo">
+        <span class="prompt-text">Explain commit HEAD in this repo</span>
+        <span class="prompt-meta">git_show</span>
+      </button>
+      <button class="prompt" type="button" data-prompt="Show the current git diff in this repo">
+        <span class="prompt-text">Show the current git diff in this repo</span>
+        <span class="prompt-meta">git_diff</span>
+      </button>
+      <button class="prompt" type="button" data-prompt="List git worktrees for this repo">
+        <span class="prompt-text">List git worktrees for this repo</span>
+        <span class="prompt-meta">git_worktrees</span>
+      </button>
+      <button class="prompt" type="button" data-prompt="List open PRs for this repo">
+        <span class="prompt-text">List open PRs for this repo</span>
+        <span class="prompt-meta">list_prs</span>
+      </button>
+    </div>
   </div>
+
+  <div class="section">
+    <p class="section-label">Requirements</p>
+    <div class="req-card">
+      <div class="req-row"><span class="dot"></span><span>Local <code>git</code> CLI for status, log, show, diff, and worktrees.</span></div>
+      <div class="req-row"><span class="dot"></span><span>Optional GitHub CLI (<code>gh</code>) for <code>list_prs</code> when authenticated.</span></div>
+    </div>
+  </div>
+
+  <script>
+    for (const btn of document.querySelectorAll('.prompt')) {
+      const meta = btn.querySelector('.prompt-meta');
+      const label = meta.textContent;
+      btn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(btn.dataset.prompt);
+          btn.classList.add('copied');
+          meta.textContent = 'copied';
+          setTimeout(() => {
+            btn.classList.remove('copied');
+            meta.textContent = label;
+          }, 1200);
+        } catch {}
+      });
+    }
+  </script>
 </body>
 </html>
