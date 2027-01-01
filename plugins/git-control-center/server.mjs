@@ -352,6 +352,146 @@ async function listPrs(args) {
   };
 }
 
+function buildDiffWidgetHtml({ title, subtitle, diff }) {
+  const safeTitle = escapeHtml(title);
+  const safeSub = escapeHtml(subtitle);
+  const linesHtml = String(diff || '')
+    .slice(0, 80_000)
+    .split('\n')
+    .map((line) => {
+      const cls =
+        line.startsWith('+') && !line.startsWith('+++')
+          ? 'add'
+          : line.startsWith('-') && !line.startsWith('---')
+            ? 'del'
+            : line.startsWith('@@')
+              ? 'hunk'
+              : line.startsWith('diff --git') || line.startsWith('index ')
+                ? 'meta'
+                : '';
+      return `<div class="line ${cls}">${escapeHtml(line) || ' '}</div>`;
+    })
+    .join('');
+
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff;
+    --surface: #f7f8fa;
+    --border: #e5e7eb;
+    --text: #111827;
+    --muted: #6b7280;
+    --add-bg: rgba(22, 163, 74, 0.12);
+    --add-fg: #15803d;
+    --del-bg: rgba(220, 38, 38, 0.12);
+    --del-fg: #b91c1c;
+    --hunk-fg: #2563eb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a;
+      --surface: #1b1e24;
+      --border: #2a2f3a;
+      --text: #e8eaf0;
+      --muted: #9aa3b2;
+      --add-bg: rgba(74, 222, 128, 0.12);
+      --add-fg: #86efac;
+      --del-bg: rgba(248, 113, 113, 0.12);
+      --del-fg: #fca5a5;
+      --hunk-fg: #7dd3fc;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, sans-serif;
+    font-size: 12px;
+  }
+  .wrap { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .head { display: flex; align-items: baseline; gap: 8px; }
+  .title { font-weight: 600; }
+  .sub { color: var(--muted); font-size: 11px; }
+  .diff {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    max-height: 360px;
+    overflow: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    line-height: 1.45;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  .diff::-webkit-scrollbar { width: 6px; height: 6px; }
+  .diff::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+  .line { padding: 0 8px; white-space: pre; }
+  .line.add { background: var(--add-bg); color: var(--add-fg); }
+  .line.del { background: var(--del-bg); color: var(--del-fg); }
+  .line.hunk { color: var(--hunk-fg); padding-top: 4px; }
+  .line.meta { color: var(--muted); font-weight: 600; padding-top: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head"><span class="title">${safeTitle}</span><span class="sub">${safeSub}</span></div>
+  <div class="diff">${linesHtml || '<div class="line meta">(no diff output)</div>'}</div>
+</div>
+<script>
+  const notify = () => parent.postMessage({ type: 'milo:widget-resize', height: document.body.scrollHeight }, '*');
+  new ResizeObserver(notify).observe(document.body);
+  notify();
+</script>
+</body>
+</html>`;
+}
+
+async function gitShow(args) {
+  const repoPath = args.repoPath || process.cwd();
+  const commit = String(args.commit || 'HEAD').trim();
+  if (!/^[a-zA-Z0-9._\-/^~]+$/.test(commit)) {
+    throw new Error('Invalid commit ref');
+  }
+  const diff = await runCmd('git', ['show', '--stat', '--patch', '--color=never', commit], repoPath);
+  const html = buildDiffWidgetHtml({
+    title: `Commit ${commit}`,
+    subtitle: repoPath,
+    diff,
+  });
+  const uri = registerWidget('show', html);
+  const clipped = diff.length > 16_000 ? `${diff.slice(0, 16_000)}\n…[truncated]` : diff;
+  return {
+    content: [{ type: 'text', text: clipped }],
+    _meta: { ui: { resourceUri: uri } },
+  };
+}
+
+async function gitDiff(args) {
+  const repoPath = args.repoPath || process.cwd();
+  const file = String(args.file || '').trim();
+  const gitArgs = ['diff', '--color=never'];
+  if (file) gitArgs.push('--', file);
+  const diff = await runCmd('git', gitArgs, repoPath);
+  const html = buildDiffWidgetHtml({
+    title: file ? `Diff: ${file}` : 'Working Tree Diff',
+    subtitle: repoPath,
+    diff,
+  });
+  const uri = registerWidget('diff', html);
+  const clipped = diff.length > 16_000 ? `${diff.slice(0, 16_000)}\n…[truncated]` : diff;
+  return {
+    content: [{ type: 'text', text: clipped || '(no uncommitted changes)' }],
+    _meta: { ui: { resourceUri: uri } },
+  };
+}
+
 const TOOLS = [
   {
     name: 'git_status',
@@ -395,6 +535,29 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: 'git_show',
+    description: 'Show a commit summary and patch (read-only) as an interactive diff widget.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        repoPath: { type: 'string', description: 'Optional repository path (defaults to current directory).' },
+        commit: { type: 'string', description: 'Commit SHA or ref to inspect (default HEAD).' },
+      },
+      required: ['commit'],
+    },
+  },
+  {
+    name: 'git_diff',
+    description: 'Show uncommitted git diff for a repository or single file (read-only) as an interactive diff widget.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        repoPath: { type: 'string', description: 'Optional repository path (defaults to current directory).' },
+        file: { type: 'string', description: 'Optional file path to diff.' },
+      },
+    },
+  },
 ];
 
 const rl = readline.createInterface({ input: process.stdin });
@@ -425,6 +588,8 @@ rl.on('line', async (line) => {
       else if (name === 'git_log') result = await gitLog(args);
       else if (name === 'git_worktrees') result = await gitWorktrees(args);
       else if (name === 'list_prs') result = await listPrs(args);
+      else if (name === 'git_show') result = await gitShow(args);
+      else if (name === 'git_diff') result = await gitDiff(args);
       else throw new Error(`Unknown tool: ${name}`);
     } else if (req.method === 'resources/read') {
       const uri = req.params?.uri;
