@@ -393,18 +393,36 @@
       repoInput.focus();
     });
 
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch {}
+        ta.remove();
+        return ok;
+      }
+    }
+
     for (const card of cards) {
       const state = card.querySelector('.copy-state');
       card.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(buildPrompt(card.dataset.prompt));
-          card.classList.add('copied');
-          state.textContent = 'Copied';
-          setTimeout(() => {
-            card.classList.remove('copied');
-            state.textContent = 'Copy';
-          }, 1200);
-        } catch {}
+        const ok = await copyText(buildPrompt(card.dataset.prompt));
+        if (!ok) return;
+        card.classList.add('copied');
+        state.textContent = 'Copied';
+        setTimeout(() => {
+          card.classList.remove('copied');
+          state.textContent = 'Copy';
+        }, 1200);
       });
     }
   </script>
