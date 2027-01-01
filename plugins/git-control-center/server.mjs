@@ -116,39 +116,45 @@ function buildListWidgetHtml({ title, subtitle, kind, items, repoPath }) {
   .row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 7px 10px;
+    gap: 10px;
+    padding: 8px 12px;
     border-bottom: 1px solid var(--border);
+    transition: background 120ms ease;
   }
   .row:last-child { border-bottom: 0; }
   .row:hover { background: var(--surface); }
   .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sub { color: var(--muted); font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title { font-weight: 500; font-size: 12.5px; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .badge {
     padding: 2px 6px;
-    border-radius: 999px;
+    border-radius: 5px;
+    background: var(--surface);
     border: 1px solid var(--border);
-    font-size: 10px;
-    font-weight: 600;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+    font-weight: 500;
     color: var(--muted);
     white-space: nowrap;
+    flex-shrink: 0;
   }
-  .badge.ok { color: var(--ok); border-color: currentColor; }
-  .badge.warn { color: var(--warn); border-color: currentColor; }
-  .badge.crit { color: var(--crit); border-color: currentColor; }
-  .badge.accent { color: var(--accent); border-color: currentColor; }
+  .badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+  .badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 35%, transparent); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+  .badge.crit { color: var(--crit); border-color: color-mix(in srgb, var(--crit) 35%, transparent); background: color-mix(in srgb, var(--crit) 10%, transparent); }
+  .badge.accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 30%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
   button.btn {
-    padding: 3px 8px;
+    padding: 3px 9px;
     border-radius: 6px;
     border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--text);
+    background: transparent;
+    color: var(--muted);
     font-size: 11px;
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
+    transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
   }
+  .row:hover button.btn { color: var(--text); background: var(--surface); }
   button.btn:hover { border-color: var(--accent); color: var(--accent); }
   .empty { padding: 18px; text-align: center; color: var(--muted); }
 </style>
