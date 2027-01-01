@@ -202,8 +202,8 @@ function buildListWidgetHtml({ title, subtitle, kind, items, repoPath }) {
       return '<div class="row">'
         + (it.badge ? '<span class="' + badgeCls + '">' + esc(it.badge) + '</span>' : '')
         + '<div class="main">'
-        + '<div class="title" title="' + esc(it.title) + '">' + esc(it.title) + '</div>'
-        + (it.sub ? '<div class="sub" title="' + esc(it.sub) + '">' + esc(it.sub) + '</div>' : '')
+        + '<div class="title">' + esc(it.title) + '</div>'
+        + (it.sub ? '<div class="sub">' + esc(it.sub) + '</div>' : '')
         + '</div>'
         + (it.actionLabel ? '<button class="btn" data-idx="' + idx + '">' + esc(it.actionLabel) + '</button>' : '')
         + '</div>';
