@@ -1,0 +1,59 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans, system-ui, sans-serif);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  h2 { margin: 0 0 6px; font-size: 16px; }
+  p { margin: 0 0 12px; color: var(--text-muted); }
+  .card {
+    padding: 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    margin-bottom: 10px;
+  }
+  code {
+    display: block;
+    margin-top: 6px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--background);
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 12px;
+  }
+  .tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent);
+    margin-bottom: 4px;
+  }
+</style>
+</head>
+<body>
+  <h2>Git &amp; PR Control Center</h2>
+  <p>Interactive MCP App views for git status, recent commits, worktrees, and GitHub PRs.</p>
+  <div class="card">
+    <span class="tag">Try in chat</span>
+    <code>Show git status for this repo</code>
+    <code>Show recent commits in this repo</code>
+    <code>List git worktrees for this repo</code>
+    <code>List open PRs for this repo</code>
+  </div>
+  <div class="card">
+    <span class="tag">Requirements</span>
+    <p style="margin:0">Uses local <code>git</code> CLI. <code>list_prs</code> uses GitHub CLI (<code>gh</code>) if installed and authenticated.</p>
+  </div>
+</body>
+</html>

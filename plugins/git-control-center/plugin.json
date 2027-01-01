@@ -1,0 +1,27 @@
+{
+  "id": "git-control-center",
+  "name": "Git & PR Control Center",
+  "description": "Interactive Git & PR MCP App plugin (branch status, recent commits, worktrees, and GitHub PR picker) with Ask AI actions.",
+  "suggestedPrompts": [
+    "Show git status for this repo",
+    "Show recent commits in this repo",
+    "List git worktrees for this repo",
+    "List open PRs for this repo"
+  ],
+  "mcpServers": {
+    "git-control-center": {
+      "command": "node",
+      "args": ["${MILO_PLUGIN_ROOT}/server.mjs"]
+    }
+  },
+  "panels": [
+    {
+      "id": "overview",
+      "title": "Git Control",
+      "description": "Quick prompts for git status, commits, worktrees, and PRs",
+      "icon": "git-branch",
+      "entry": "panel.html",
+      "defaultPinned": false
+    }
+  ]
+}
