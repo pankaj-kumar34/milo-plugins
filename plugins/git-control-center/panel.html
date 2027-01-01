@@ -71,6 +71,58 @@
     justify-content: space-between;
     margin: 20px 0 10px;
   }
+  .repo-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    transition: border-color 140ms ease;
+  }
+  .repo-bar:focus-within {
+    border-color: var(--accent);
+  }
+  .repo-bar-icon {
+    color: var(--text-muted);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .repo-input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--foreground);
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 12px;
+  }
+  .repo-input::placeholder {
+    color: var(--text-muted);
+    font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+  }
+  .repo-clear {
+    display: none;
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 2px 5px;
+    border-radius: 4px;
+    font-size: 13px;
+    line-height: 1;
+  }
+  .repo-clear:hover {
+    color: var(--foreground);
+    background: color-mix(in srgb, var(--border) 60%, transparent);
+  }
+  .repo-bar.has-value .repo-clear {
+    display: inline-block;
+  }
   .section-label {
     font-size: 11px;
     font-weight: 600;
@@ -206,6 +258,21 @@
       <span class="pill">Read-only · 6 tools</span>
     </div>
 
+    <div class="repo-bar" id="repoBar">
+      <span class="repo-bar-icon" aria-hidden="true">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      </span>
+      <input
+        id="repoInput"
+        class="repo-input"
+        type="text"
+        spellcheck="false"
+        placeholder="Optional repo path (e.g. /Users/you/project)"
+        aria-label="Target repository path"
+      />
+      <button id="repoClear" class="repo-clear" type="button" title="Clear repo path" aria-label="Clear repo path">&times;</button>
+    </div>
+
     <div class="section-head">
       <p class="section-label">Prompts</p>
       <span class="section-hint">Click any card to copy</span>
@@ -286,11 +353,51 @@
   </div>
 
   <script>
-    for (const card of document.querySelectorAll('.card')) {
+    const STORAGE_KEY = 'git-control-center.repoPath';
+    const repoBar = document.getElementById('repoBar');
+    const repoInput = document.getElementById('repoInput');
+    const repoClear = document.getElementById('repoClear');
+    const cards = Array.from(document.querySelectorAll('.card'));
+
+    function buildPrompt(base) {
+      const raw = repoInput.value.trim();
+      if (!raw) return base;
+      const mention = raw.startsWith('@') ? raw : '@' + raw;
+      return base.replace(/this repo$/, mention);
+    }
+
+    function syncPrompts() {
+      const hasVal = repoInput.value.trim().length > 0;
+      repoBar.classList.toggle('has-value', hasVal);
+      for (const card of cards) {
+        const next = buildPrompt(card.dataset.prompt);
+        const promptEl = card.querySelector('.card-prompt');
+        if (promptEl) promptEl.textContent = next;
+      }
+      try {
+        if (hasVal) localStorage.setItem(STORAGE_KEY, repoInput.value.trim());
+        else localStorage.removeItem(STORAGE_KEY);
+      } catch {}
+    }
+
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) repoInput.value = saved;
+    } catch {}
+    syncPrompts();
+
+    repoInput.addEventListener('input', syncPrompts);
+    repoClear.addEventListener('click', () => {
+      repoInput.value = '';
+      syncPrompts();
+      repoInput.focus();
+    });
+
+    for (const card of cards) {
       const state = card.querySelector('.copy-state');
       card.addEventListener('click', async () => {
         try {
-          await navigator.clipboard.writeText(card.dataset.prompt);
+          await navigator.clipboard.writeText(buildPrompt(card.dataset.prompt));
           card.classList.add('copied');
           state.textContent = 'Copied';
           setTimeout(() => {
