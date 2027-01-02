@@ -123,6 +123,36 @@
   .repo-bar.has-value .repo-clear {
     display: inline-block;
   }
+  .live-status {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+  .live-status.visible {
+    display: flex;
+  }
+  .live-branch {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    color: var(--foreground);
+    font-weight: 500;
+  }
+  .live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+  }
+  .live-sep {
+    opacity: 0.45;
+  }
   .section-label {
     font-size: 11px;
     font-weight: 600;
@@ -273,6 +303,13 @@
       <button id="repoClear" class="repo-clear" type="button" title="Clear repo path" aria-label="Clear repo path">&times;</button>
     </div>
 
+    <div id="liveStatus" class="live-status" aria-live="polite">
+      <span class="live-dot" aria-hidden="true"></span>
+      <span id="liveBranch" class="live-branch"></span>
+      <span class="live-sep" aria-hidden="true">·</span>
+      <span id="liveCount"></span>
+    </div>
+
     <div class="section-head">
       <p class="section-label">Prompts</p>
       <span class="section-hint">Click any card to run in chat</span>
@@ -386,10 +423,51 @@
     } catch {}
     syncPrompts();
 
-    repoInput.addEventListener('input', syncPrompts);
+    const liveStatus = document.getElementById('liveStatus');
+    const liveBranch = document.getElementById('liveBranch');
+    const liveCount = document.getElementById('liveCount');
+    let liveTimer = null;
+
+    async function refreshLiveStatus() {
+      if (!window.milo || typeof window.milo.callTool !== 'function') return;
+      const raw = repoInput.value.trim();
+      const args = raw ? { repoPath: raw } : {};
+      try {
+        const res = await window.milo.callTool('git_status', args);
+        const out = res && res.output ? res.output : res;
+        if (!out || res?.isError) {
+          liveStatus.classList.remove('visible');
+          return;
+        }
+        const branch = typeof out.branch === 'string' && out.branch ? out.branch : '';
+        const files = Array.isArray(out.files) ? out.files.length : (typeof out.changed === 'number' ? out.changed : null);
+        if (!branch && files === null) {
+          liveStatus.classList.remove('visible');
+          return;
+        }
+        liveBranch.textContent = branch || 'repo';
+        liveCount.textContent = files === 0 ? 'clean' : (files !== null ? files + ' changed' : 'live');
+        liveStatus.classList.add('visible');
+      } catch {
+        liveStatus.classList.remove('visible');
+      }
+    }
+
+    function scheduleLiveStatus() {
+      clearTimeout(liveTimer);
+      liveTimer = setTimeout(refreshLiveStatus, 250);
+    }
+
+    refreshLiveStatus();
+
+    repoInput.addEventListener('input', () => {
+      syncPrompts();
+      scheduleLiveStatus();
+    });
     repoClear.addEventListener('click', () => {
       repoInput.value = '';
       syncPrompts();
+      scheduleLiveStatus();
       repoInput.focus();
     });
 
