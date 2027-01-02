@@ -18,33 +18,46 @@ function miloDevBridge(): Plugin {
     apply: 'serve',
     transformIndexHtml(html) {
       const shim = `<script>
-if (!window.milo) {
-  window.milo = {
-    getContext: async () => ({
-      theme: window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
-      workspaceRoots: [${JSON.stringify(defaultWorkspace)}],
-    }),
-    callTool: async (tool, args) => {
+window.addEventListener('message', async (event) => {
+  const msg = event.data;
+  if (!msg || msg.jsonrpc !== '2.0' || !msg.id) return;
+  const reply = (payload) => window.postMessage({ jsonrpc: '2.0', id: msg.id, ...payload }, '*');
+  if (msg.method === 'ui/initialize') {
+    reply({
+      result: {
+        protocolVersion: '2026-01-26',
+        hostInfo: { name: 'Milo Dev', version: '0.1.0' },
+        hostCapabilities: { message: {}, serverTools: {}, openLinks: {} },
+        hostContext: {
+          theme: window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+          conversationId: null,
+          workspaceRoots: [${JSON.stringify(defaultWorkspace)}],
+        },
+      },
+    });
+  } else if (msg.method === 'tools/call') {
+    try {
       const res = await fetch('/__milo_dev/call-tool', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ tool, args: args || {} }),
+        body: JSON.stringify({ tool: msg.params?.name, args: msg.params?.arguments || {} }),
       });
       const data = await res.json();
-      if (!res.ok || data.error) {
-        throw new Error(data.error || 'Tool call failed');
-      }
-      return data.result;
-    },
-    copyText: async (text) => {
-      await navigator.clipboard.writeText(text);
-    },
-    sendPrompt: async (text) => {
-      console.info('[milo-dev] sendPrompt:', text);
-      await navigator.clipboard?.writeText(text).catch(() => {});
-    },
-  };
-}
+      if (!res.ok || data.error) reply({ error: { code: -32000, message: data.error || 'Tool call failed' } });
+      else reply({ result: data.result });
+    } catch (err) {
+      reply({ error: { code: -32000, message: String(err?.message || err) } });
+    }
+  } else if (msg.method === 'ui/message') {
+    const text = msg.params?.content?.[0]?.text || msg.params?.text || '';
+    console.info('[milo-dev] ui/message:', text);
+    navigator.clipboard?.writeText(text).catch(() => {});
+    reply({ result: {} });
+  } else if (msg.method === 'ui/clipboard/write') {
+    await navigator.clipboard?.writeText(msg.params?.text || '').catch(() => {});
+    reply({ result: {} });
+  }
+});
 </script>`;
       return html.replace('</head>', `${shim}\n  </head>`);
     },

@@ -100,33 +100,103 @@ export interface StudioPrDiff {
   diff: string;
 }
 
-interface MiloBridge {
-  sendPrompt?: (text: string, opts?: { submit?: boolean }) => Promise<void>;
-  copyText?: (text: string) => Promise<void>;
-  getContext?: () => Promise<{ theme?: string; workspaceRoots?: string[] }>;
-  callTool?: (tool: string, args?: Record<string, unknown>) => Promise<unknown>;
+// ---------------------------------------------------------------------------
+// Standard MCP Apps JSON-RPC 2.0 client (over window.parent.postMessage)
+// ---------------------------------------------------------------------------
+
+let rpcSeq = 0;
+const pendingRpc = new Map<
+  number,
+  { resolve: (value: unknown) => void; reject: (err: Error) => void }
+>();
+let listenerAttached = false;
+
+function ensureRpcListener() {
+  if (listenerAttached || typeof window === 'undefined') return;
+  listenerAttached = true;
+  window.addEventListener('message', (event) => {
+    const data = event.data as
+      | { jsonrpc?: string; id?: number; result?: unknown; error?: { message?: string } }
+      | undefined;
+    if (!data || data.jsonrpc !== '2.0' || typeof data.id !== 'number') return;
+    const entry = pendingRpc.get(data.id);
+    if (!entry) return;
+    pendingRpc.delete(data.id);
+    if (data.error) {
+      entry.reject(new Error(data.error.message || 'MCP App host error'));
+    } else {
+      entry.resolve(data.result);
+    }
+  });
 }
 
-declare global {
-  interface Window {
-    milo?: MiloBridge;
-  }
+function mcpAppRequest<T = unknown>(
+  method: string,
+  params?: Record<string, unknown>,
+  timeoutMs = 15_000,
+): Promise<T> {
+  ensureRpcListener();
+  return new Promise<T>((resolve, reject) => {
+    const id = ++rpcSeq;
+    const timer = window.setTimeout(() => {
+      if (pendingRpc.has(id)) {
+        pendingRpc.delete(id);
+        reject(new Error(`MCP App request timed out: ${method}`));
+      }
+    }, timeoutMs);
+    pendingRpc.set(id, {
+      resolve: (v) => {
+        window.clearTimeout(timer);
+        resolve(v as T);
+      },
+      reject: (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      },
+    });
+    window.parent.postMessage({ jsonrpc: '2.0', id, method, params: params ?? {} }, '*');
+  });
 }
 
-export async function getMiloContext(): Promise<{ theme: ThemeMode; workspaceRoot: string; workspaceRoots: string[] }> {
+function mcpAppNotify(method: string, params?: Record<string, unknown>) {
+  window.parent.postMessage({ jsonrpc: '2.0', method, params: params ?? {} }, '*');
+}
+
+let initPromise: Promise<{ theme: ThemeMode; workspaceRoot: string; workspaceRoots: string[] }> | null =
+  null;
+
+export async function getMiloContext(): Promise<{
+  theme: ThemeMode;
+  workspaceRoot: string;
+  workspaceRoots: string[];
+}> {
+  if (initPromise) return initPromise;
+
   const prefersDark =
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-color-scheme: dark)').matches;
   const fallbackTheme: ThemeMode = prefersDark ? 'dark' : 'light';
 
-  try {
-    const ctx = await window.milo?.getContext?.();
-    const theme: ThemeMode = ctx?.theme === 'light' ? 'light' : ctx?.theme === 'dark' ? 'dark' : fallbackTheme;
-    const workspaceRoots = Array.isArray(ctx?.workspaceRoots) ? ctx.workspaceRoots.filter(Boolean) : [];
-    return { theme, workspaceRoot: workspaceRoots[0] || '', workspaceRoots };
-  } catch {
-    return { theme: fallbackTheme, workspaceRoot: '', workspaceRoots: [] };
-  }
+  initPromise = mcpAppRequest<{
+    hostContext?: { theme?: string; workspaceRoots?: string[] };
+  }>('ui/initialize', {
+    protocolVersion: '2026-01-26',
+    appInfo: { name: 'milo-git-studio', version: '0.1.0' },
+    appCapabilities: {},
+  })
+    .then((res) => {
+      mcpAppNotify('ui/notifications/initialized');
+      const ctx = res?.hostContext;
+      const theme: ThemeMode =
+        ctx?.theme === 'light' ? 'light' : ctx?.theme === 'dark' ? 'dark' : fallbackTheme;
+      const workspaceRoots = Array.isArray(ctx?.workspaceRoots)
+        ? ctx.workspaceRoots.filter(Boolean)
+        : [];
+      return { theme, workspaceRoot: workspaceRoots[0] || '', workspaceRoots };
+    })
+    .catch(() => ({ theme: fallbackTheme, workspaceRoot: '', workspaceRoots: [] }));
+
+  return initPromise;
 }
 
 function unwrapMcpPayload<T>(raw: unknown): T {
@@ -162,7 +232,8 @@ function unwrapMcpPayload<T>(raw: unknown): T {
     const cObj = candidate as Record<string, unknown>;
     if (Array.isArray(cObj.content)) {
       const textItem = cObj.content.find(
-        (item) => item && typeof item === 'object' && typeof (item as { text?: unknown }).text === 'string',
+        (item) =>
+          item && typeof item === 'object' && typeof (item as { text?: unknown }).text === 'string',
       ) as { text: string } | undefined;
       if (textItem) {
         return JSON.parse(textItem.text) as T;
@@ -173,35 +244,47 @@ function unwrapMcpPayload<T>(raw: unknown): T {
   throw new Error('Unexpected tool response format');
 }
 
-export async function callStudioTool<T>(tool: string, args: Record<string, unknown> = {}): Promise<T> {
-  if (!window.milo || typeof window.milo.callTool !== 'function') {
-    throw new Error('Milo bridge is unavailable. Open this panel inside Milo.');
-  }
-  const raw = await window.milo.callTool(tool, args);
+export async function callStudioTool<T>(
+  tool: string,
+  args: Record<string, unknown> = {},
+): Promise<T> {
+  const raw = await mcpAppRequest('tools/call', { name: tool, arguments: args });
   return unwrapMcpPayload<T>(raw);
 }
 
 export async function sendToChat(text: string): Promise<boolean> {
-  if (window.milo?.sendPrompt) {
-    try {
-      await window.milo.sendPrompt(text, { submit: true });
-      return true;
-    } catch {
-      // fall through to copy
-    }
-  }
-  if (window.milo?.copyText) {
-    try {
-      await window.milo.copyText(text);
-      return true;
-    } catch {
-      // fall through
-    }
-  }
   try {
-    await navigator.clipboard.writeText(text);
+    await mcpAppRequest('ui/message', {
+      role: 'user',
+      content: [{ type: 'text', text }],
+      submit: true,
+    });
     return true;
   } catch {
-    return false;
+    try {
+      await mcpAppRequest('ui/clipboard/write', { text });
+      return true;
+    } catch {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+}
+
+export async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    await mcpAppRequest('ui/clipboard/write', { text });
+    return true;
+  } catch {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
   }
 }

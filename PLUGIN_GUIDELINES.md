@@ -77,7 +77,7 @@ rl.on('line', (line) => {
       const uri = String(req.params?.uri || '');
       const html = uiResources.get(uri);
       if (!html) throw new Error(`Resource not found: ${uri}`);
-      result = { contents: [{ uri, mimeType: 'text/html', text: html }] };
+      result = { contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: html }] };
     } else if (req.method === 'tools/call') {
       const who = String(req.params?.arguments?.name || 'Milo');
       const data = { message: `Hello, ${who}!` };
@@ -114,12 +114,30 @@ rl.on('line', (line) => {
     <h2 id="msg">Loading…</h2>
     <button id="ask">Ask Milo</button>
     <script>
+      let seq = 0;
+      const pending = new Map();
+      window.addEventListener('message', (e) => {
+        const d = e.data;
+        if (!d || d.jsonrpc !== '2.0' || !pending.has(d.id)) return;
+        const p = pending.get(d.id);
+        pending.delete(d.id);
+        d.error ? p.reject(new Error(d.error.message)) : p.resolve(d.result);
+      });
+      const rpc = (method, params = {}) =>
+        new Promise((resolve, reject) => {
+          const id = ++seq;
+          pending.set(id, { resolve, reject });
+          parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+        });
+
       (async () => {
-        const res = await window.milo.callTool('hello_status', { name: 'World' });
+        await rpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'hello-milo', version: '0.1.0' } });
+        parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized' }, '*');
+        const res = await rpc('tools/call', { name: 'hello_status', arguments: { name: 'World' } });
         const data = JSON.parse(res.content[0].text);
         document.getElementById('msg').textContent = data.message;
         document.getElementById('ask').onclick = () =>
-          window.milo.sendPrompt('Say hello back!', { submit: true });
+          rpc('ui/message', { role: 'user', content: [{ type: 'text', text: 'Say hello back!' }], submit: true });
       })();
     </script>
   </body>
@@ -201,24 +219,35 @@ default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-s
 | Side-pane panel (`dist/index.html`) | `16 MB` |
 | Inline MCP App widget (`ui://`) | `128 KB` |
 | Plugin logo (`svg`, `png`, `webp`, `jpg`) | `256 KB` |
-| `window.milo.sendPrompt` text | `32,000` chars |
-| `window.milo.copyText` text | `200,000` chars |
-| `window.milo.callTool` timeout | `10s` |
+| `ui/message` text | `32,000` chars |
+| `ui/clipboard/write` text | `200,000` chars |
+| `tools/call` timeout | `10s` |
 
 - **No external URLs** (no CDNs, Google Fonts, or remote images). Inline all CSS, JS, fonts, and SVGs.
 
 ---
 
-## 4. `window.milo` Bridge API (v1)
+## 4. Host Bridge Protocol (Standard MCP Apps JSON-RPC 2.0)
 
-Milo automatically injects `window.milo` into every sandboxed side-pane panel and MCP App widget:
+Both inline chat widgets (`WidgetCard`) and side-pane panels (`PluginPanelFrame`) communicate with Milo over **one unified standard MCP Apps JSON-RPC 2.0 `postMessage` protocol** (no custom `window.milo` shim).
 
-| Method | Signature | Description |
+### Requests (iframe → host)
+
+| Method | Params | Result |
 | --- | --- | --- |
-| `getContext()` | `() => Promise<{ theme: 'light' \| 'dark', conversationId: string \| null, workspaceRoots: string[] }>` | Returns current Milo theme, conversation ID, and attached workspace folders. |
-| `callTool(tool, args?)` | `(tool: string, args?: Record<string, unknown>) => Promise<unknown>` | Calls a **read-only** tool on this plugin's MCP server. |
-| `sendPrompt(text, opts?)` | `(text: string, opts?: { submit?: boolean }) => Promise<void>` | Sends a prompt to Milo chat (`submit: true` sends immediately). |
-| `copyText(text)` | `(text: string) => Promise<void>` | Copies text to the system clipboard. |
+| `ui/initialize` | `{ protocolVersion?, appInfo?, appCapabilities? }` | `{ protocolVersion: "2026-01-26", hostInfo, hostCapabilities, hostContext: { theme, conversationId, workspaceRoots } }` |
+| `tools/call` | `{ name, arguments? }` | MCP tool call result from this plugin's server |
+| `ui/message` | `{ role?: "user", content: [{ type: "text", text }] \| text, submit?: boolean }` | `{}` (sends prompt to chat) |
+| `ui/open-link` | `{ url }` | `{}` (opens link) |
+| `ui/clipboard/write` | `{ text }` | `{}` (copies text to clipboard) |
+
+### Notifications (iframe ↔ host)
+
+| Direction | Method | Params |
+| --- | --- | --- |
+| iframe → host | `ui/notifications/initialized` | `{}` |
+| iframe → host | `ui/notifications/size-changed` | `{ height, width? }` |
+| host → iframe | `ui/notifications/host-context-changed` | `{ theme, conversationId, workspaceRoots }` |
 
 Mark every read-only MCP tool with:
 
@@ -240,13 +269,13 @@ To render an interactive widget inline inside a Milo chat reply (instead of havi
      "_meta": { "ui": { "resourceUri": "ui://my-plugin/view-123" } }
    }
    ```
-3. Handle `resources/read` and return self-contained HTML under `contents[0].text` with `mimeType: "text/html"`.
+3. Handle `resources/read` and return self-contained HTML under `contents[0].text` with `mimeType: "text/html;profile=mcp-app"` (plain `"text/html"` is also accepted).
 4. Bound your in-memory URI map (e.g. max `40` entries) and keep each widget under `128 KB`.
 5. Post height updates so Milo auto-fits the card:
    ```js
    const postSize = () => {
      const h = Math.ceil(document.documentElement.scrollHeight || document.body.scrollHeight);
-     parent.postMessage({ type: 'milo:widget-resize', height: h }, '*');
+     parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/size-changed', params: { height: h } }, '*');
    };
    new ResizeObserver(postSize).observe(document.body);
    postSize();
@@ -336,7 +365,7 @@ html, body {
 
 ## 7. Standalone Local Development
 
-Develop and test your panel in a regular browser before installing into Milo by adding a dev-only Vite plugin (`apply: 'serve'`) that injects a `window.milo` shim and proxies `/__milo_dev/call-tool` to `node server.mjs`.
+Develop and test your panel in a regular browser before installing into Milo by adding a dev-only Vite plugin (`apply: 'serve'`) that replies to MCP Apps JSON-RPC 2.0 `postMessage` calls and proxies `tools/call` to `node server.mjs`.
 
 Copy [`plugins/milo-git-studio/vite.config.ts`](./plugins/milo-git-studio/vite.config.ts):
 
@@ -359,7 +388,7 @@ Verify `tools/list` returns your tools with `annotations.readOnlyHint: true`.
 ## 8. Common Gotchas
 
 - **`node_modules/` is skipped on install:** Always build UI panels into a single self-contained `dist/index.html`.
-- **`window.milo.callTool` rejects non-read-only tools:** Add `annotations: { readOnlyHint: true }` to every tool your panel calls.
+- **`tools/call` rejects non-read-only tools:** Add `annotations: { readOnlyHint: true }` to every tool your panel calls.
 - **No hot reload for `server.mjs`:** Restart Milo after editing `server.mjs` so the stdio MCP process restarts.
 - **Scope folder tools strictly:** Only inspect the opened folder (or its direct children) — never silently walk up to a parent `.git` or unrelated directory.
 - **Flex children inside scroll containers:** Set `flex-shrink: 0` on cards inside vertical flex columns (`overflow: auto`), or multi-card views will collapse vertically.
@@ -371,7 +400,7 @@ Verify `tools/list` returns your tools with `annotations.readOnlyHint: true`.
 
 - [ ] `node --check server.mjs` passes.
 - [ ] `tools/list` marks read-only tools with `annotations: { readOnlyHint: true }`.
-- [ ] Any `ui://` widget returns valid HTML under `128 KB` via `resources/read` and posts `milo:widget-resize`.
+- [ ] Any `ui://` widget returns valid HTML under `128 KB` via `resources/read` and posts `ui/notifications/size-changed`.
 - [ ] `dist/index.html` is fully self-contained (no external URLs) and under `16 MB`.
 - [ ] Tested in both light and dark modes, at narrow (`340px`) and wide widths.
 - [ ] Tested standalone via `npm run dev`, then installed via **Plugins → Install from folder**.

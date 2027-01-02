@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DiffViewer } from './components/DiffViewer';
 import {
   callStudioTool,
+  copyToClipboard as copyText,
   getMiloContext,
   sendToChat,
   type CommitItem,
@@ -69,23 +70,6 @@ function repoBasename(p: string): string {
   const clean = p.replace(/\/+$/, '');
   const idx = clean.lastIndexOf('/');
   return idx === -1 ? clean : clean.slice(idx + 1);
-}
-
-async function copyText(text: string): Promise<boolean> {
-  if (window.milo?.copyText) {
-    try {
-      await window.milo.copyText(text);
-      return true;
-    } catch {
-      // fall through
-    }
-  }
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export function App() {

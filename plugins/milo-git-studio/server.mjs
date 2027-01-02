@@ -232,15 +232,16 @@ function renderWidgetShell({ title, subtitle, filterPlaceholder, bodyHtml, empty
   const send = async (prompt, btn) => {
     const label = btn.textContent;
     try {
-      if (window.milo && typeof window.milo.sendPrompt === 'function') {
-        await window.milo.sendPrompt(prompt, { submit: true });
-      } else if (navigator.clipboard) {
-        await navigator.clipboard.writeText(prompt);
-      }
+      parent.postMessage({
+        jsonrpc: '2.0',
+        id: Date.now(),
+        method: 'ui/message',
+        params: { role: 'user', content: [{ type: 'text', text: prompt }], submit: true },
+      }, '*');
       btn.textContent = 'Sent';
       setTimeout(() => { btn.textContent = label; }, 1100);
     } catch {
-      btn.textContent = 'Copy failed';
+      btn.textContent = 'Failed';
       setTimeout(() => { btn.textContent = label; }, 1100);
     }
   };
@@ -263,7 +264,7 @@ function renderWidgetShell({ title, subtitle, filterPlaceholder, bodyHtml, empty
   }
   const postSize = () => {
     const h = Math.ceil(document.documentElement.scrollHeight || document.body.scrollHeight);
-    parent.postMessage({ type: 'milo:widget-resize', height: h }, '*');
+    parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/size-changed', params: { height: h } }, '*');
   };
   new ResizeObserver(postSize).observe(document.body);
   postSize();
@@ -814,7 +815,7 @@ rl.on('line', async (line) => {
       const html = uiResources.get(uri);
       if (!html) throw new Error(`Resource not found: ${uri}`);
       result = {
-        contents: [{ uri, mimeType: 'text/html', text: html }],
+        contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: html }],
       };
     } else if (req.method === 'tools/call') {
       const name = req.params?.name;
