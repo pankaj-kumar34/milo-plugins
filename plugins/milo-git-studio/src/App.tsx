@@ -22,8 +22,20 @@ import {
   type WorktreeItem,
 } from './types';
 
-const REPO_KEY = 'milo-git-studio.repoPath';
+const REPO_KEY = 'milo-git-studio.repoOverride';
 const DIFF_STYLE_KEY = 'milo-git-studio.diffStyle';
+
+interface SelectedFileRef {
+  path: string;
+  staged: boolean;
+}
+
+interface CachedDiff {
+  diff: string;
+  title: string;
+  subtitle: string;
+  url?: string;
+}
 
 function badgeClass(file: StatusFile): string {
   if (file.untracked) return 'status-badge U';
@@ -72,6 +84,8 @@ async function copyText(text: string): Promise<boolean> {
 
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>('dark');
+  const [workspaceRoots, setWorkspaceRoots] = useState<string[]>([]);
+  const [hasRepoOverride, setHasRepoOverride] = useState(false);
   const [repos, setRepos] = useState<RepoSummary[]>([]);
   const [repoInput, setRepoInput] = useState('');
   const [repoPath, setRepoPath] = useState('');
@@ -92,20 +106,23 @@ export function App() {
   const [prState, setPrState] = useState<'open' | 'merged' | 'closed' | 'all'>('open');
 
   const [filter, setFilter] = useState('');
-  const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<SelectedFileRef | null>(null);
   const [selectedCommit, setSelectedCommit] = useState<string | null>(null);
   const [selectedPr, setSelectedPr] = useState<number | null>(null);
 
   const [activeDiff, setActiveDiff] = useState('');
   const [diffTitle, setDiffTitle] = useState('');
   const [diffSubtitle, setDiffSubtitle] = useState('');
+  const [activeExternalUrl, setActiveExternalUrl] = useState<string | undefined>(undefined);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
+  const diffCacheRef = useRef<Map<string, CachedDiff>>(new Map());
   const filterInputRef = useRef<HTMLInputElement>(null);
   const repoInputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -119,6 +136,13 @@ export function App() {
     } catch {
       // ignore
     }
+  }, []);
+
+  const applyCachedDiff = useCallback((entry: CachedDiff) => {
+    setActiveDiff(entry.diff);
+    setDiffTitle(entry.title);
+    setDiffSubtitle(entry.subtitle);
+    setActiveExternalUrl(entry.url);
   }, []);
 
   const discoverRepos = useCallback(async (roots: string[], preferred?: string) => {
@@ -149,24 +173,37 @@ export function App() {
     }
   }, []);
 
-  // Init context from Milo host and discover child git repos if root is a multi-repo folder.
+  // Init context from Milo host — prefer active workspace root unless user pinned an override.
   useEffect(() => {
     let active = true;
     (async () => {
       const ctx = await getMiloContext();
       if (!active) return;
       setTheme(ctx.theme);
-      let saved = '';
+      const roots =
+        ctx.workspaceRoots.length > 0
+          ? ctx.workspaceRoots
+          : ctx.workspaceRoot
+            ? [ctx.workspaceRoot]
+            : [];
+      setWorkspaceRoots(roots);
+
+      let override = '';
       try {
-        saved = localStorage.getItem(REPO_KEY) || '';
+        override = localStorage.getItem(REPO_KEY) || '';
       } catch {
         // ignore
       }
-      const preferred = saved || ctx.workspaceRoot;
-      const roots =
-        ctx.workspaceRoots.length > 0 ? ctx.workspaceRoots : preferred ? [preferred] : [];
-      if (active) {
-        await discoverRepos(roots, preferred);
+
+      if (override && roots.length === 0) {
+        setHasRepoOverride(true);
+        await discoverRepos([override], override);
+      } else if (roots.length > 0) {
+        setHasRepoOverride(false);
+        await discoverRepos(roots, ctx.workspaceRoot || roots[0]);
+      } else {
+        setHasRepoOverride(false);
+        await discoverRepos([], '');
       }
     })();
     return () => {
@@ -181,32 +218,66 @@ export function App() {
     }
   }, [showPathInput]);
 
-  const loadDiffForFile = useCallback(async (targetRepo: string, file: string | null) => {
-    const args: Record<string, unknown> = {};
-    if (targetRepo) args.repoPath = targetRepo;
-    if (file) args.file = file;
-    const res = await callStudioTool<StudioDiff>('studio_diff', args);
-    setActiveDiff(res.diff || '');
-    setDiffTitle(file ? splitFilePath(file).name : 'All changes');
-    setDiffSubtitle(
-      file ? splitFilePath(file).dir || res.repoPath || targetRepo : res.repoPath || targetRepo,
-    );
-  }, []);
+  // Keep active row scrolled into view on keyboard navigation.
+  useEffect(() => {
+    listRef.current
+      ?.querySelector<HTMLElement>('.list-item.active')
+      ?.scrollIntoView?.({ block: 'nearest' });
+  }, [selectedFile, selectedCommit, selectedPr, tab]);
+
+  const loadDiffForFile = useCallback(
+    async (targetRepo: string, fileRef: SelectedFileRef | null, bypassCache = false) => {
+      const cacheKey = `file:${targetRepo}:${fileRef ? `${fileRef.path}:${fileRef.staged ? 's' : 'u'}` : 'all'}`;
+      if (!bypassCache) {
+        const cached = diffCacheRef.current.get(cacheKey);
+        if (cached) {
+          applyCachedDiff(cached);
+          return;
+        }
+      }
+      const args: Record<string, unknown> = {};
+      if (targetRepo) args.repoPath = targetRepo;
+      if (fileRef) {
+        args.file = fileRef.path;
+        args.staged = fileRef.staged;
+      }
+      const res = await callStudioTool<StudioDiff>('studio_diff', args);
+      const entry: CachedDiff = {
+        diff: res.diff || '',
+        title: fileRef ? splitFilePath(fileRef.path).name : 'All changes',
+        subtitle: fileRef
+          ? `${fileRef.staged ? 'Staged · ' : ''}${splitFilePath(fileRef.path).dir || res.repoPath || targetRepo}`
+          : res.repoPath || targetRepo,
+      };
+      diffCacheRef.current.set(cacheKey, entry);
+      applyCachedDiff(entry);
+    },
+    [applyCachedDiff],
+  );
 
   const loadStatusAndDiff = useCallback(
-    async (targetRepo: string) => {
+    async (targetRepo: string, bypassCache = false) => {
       setLoading(true);
       setError(null);
       try {
         const args = targetRepo ? { repoPath: targetRepo } : {};
         const st = await callStudioTool<StudioStatus>('studio_status', args);
         setStatus(st);
-        const nextFile =
-          selectedFile && st.files.some((f) => f.path === selectedFile)
-            ? selectedFile
-            : (st.files[0]?.path ?? null);
+        const stillExists =
+          selectedFile &&
+          st.files.some(
+            (f) =>
+              f.path === selectedFile.path &&
+              (selectedFile.staged ? f.staged : f.unstaged || f.untracked || !f.staged),
+          );
+        const first = st.files[0];
+        const nextFile: SelectedFileRef | null = stillExists
+          ? selectedFile
+          : first
+            ? { path: first.path, staged: first.staged && !first.unstaged }
+            : null;
         setSelectedFile(nextFile);
-        await loadDiffForFile(st.repoPath || targetRepo, nextFile);
+        await loadDiffForFile(st.repoPath || targetRepo, nextFile, bypassCache);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       } finally {
@@ -216,34 +287,55 @@ export function App() {
     [loadDiffForFile, selectedFile],
   );
 
-  const loadCommits = useCallback(async (targetRepo: string) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const args = targetRepo ? { repoPath: targetRepo, limit: 40 } : { limit: 40 };
-      const res = await callStudioTool<StudioLog>('studio_log', args);
-      setCommits(res.commits);
-      const first = res.commits[0];
-      if (first) {
-        setSelectedCommit(first.sha);
-        const showArgs = targetRepo
-          ? { repoPath: targetRepo, commit: first.sha }
-          : { commit: first.sha };
-        const show = await callStudioTool<StudioShow>('studio_show', showArgs);
-        setActiveDiff(show.diff || '');
-        setDiffTitle(show.subject);
-        setDiffSubtitle(`${first.shortSha} · ${show.author} · ${show.date}`);
-      } else {
-        setActiveDiff('');
-        setDiffTitle('No commits');
-        setDiffSubtitle('');
+  const loadCommitDiff = useCallback(
+    async (targetRepo: string, commit: CommitItem, bypassCache = false) => {
+      const cacheKey = `commit:${targetRepo}:${commit.sha}`;
+      if (!bypassCache) {
+        const cached = diffCacheRef.current.get(cacheKey);
+        if (cached) {
+          applyCachedDiff(cached);
+          return;
+        }
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      const args = targetRepo ? { repoPath: targetRepo, commit: commit.sha } : { commit: commit.sha };
+      const show = await callStudioTool<StudioShow>('studio_show', args);
+      const entry: CachedDiff = {
+        diff: show.diff || '',
+        title: show.subject,
+        subtitle: `${commit.shortSha} · ${show.author} · ${show.date}`,
+      };
+      diffCacheRef.current.set(cacheKey, entry);
+      applyCachedDiff(entry);
+    },
+    [applyCachedDiff],
+  );
+
+  const loadCommits = useCallback(
+    async (targetRepo: string, bypassCache = false) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const args = targetRepo ? { repoPath: targetRepo, limit: 40 } : { limit: 40 };
+        const res = await callStudioTool<StudioLog>('studio_log', args);
+        setCommits(res.commits);
+        const first = res.commits[0];
+        if (first) {
+          setSelectedCommit(first.sha);
+          await loadCommitDiff(targetRepo, first, bypassCache);
+        } else {
+          setActiveDiff('');
+          setDiffTitle('No commits');
+          setDiffSubtitle('');
+          setActiveExternalUrl(undefined);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadCommitDiff],
+  );
 
   const loadWorktrees = useCallback(async (targetRepo: string) => {
     setLoading(true);
@@ -259,8 +351,38 @@ export function App() {
     }
   }, []);
 
+  const loadPrDiff = useCallback(
+    async (targetRepo: string, pr: PrItem, bypassCache = false) => {
+      const cacheKey = `pr:${targetRepo}:${pr.number}`;
+      if (!bypassCache) {
+        const cached = diffCacheRef.current.get(cacheKey);
+        if (cached) {
+          applyCachedDiff(cached);
+          return;
+        }
+      }
+      const diffArgs = targetRepo
+        ? { repoPath: targetRepo, number: pr.number }
+        : { number: pr.number };
+      const prDiff = await callStudioTool<StudioPrDiff>('studio_pr_diff', diffArgs);
+      const entry: CachedDiff = {
+        diff: prDiff.diff || '',
+        title: `#${pr.number} ${pr.title}`,
+        subtitle: `${pr.author} · ${pr.headRefName} → ${pr.baseRefName}`,
+        url: pr.url || undefined,
+      };
+      diffCacheRef.current.set(cacheKey, entry);
+      applyCachedDiff(entry);
+    },
+    [applyCachedDiff],
+  );
+
   const loadPrs = useCallback(
-    async (targetRepo: string, state: 'open' | 'merged' | 'closed' | 'all') => {
+    async (
+      targetRepo: string,
+      state: 'open' | 'merged' | 'closed' | 'all',
+      bypassCache = false,
+    ) => {
       setLoading(true);
       setError(null);
       try {
@@ -270,59 +392,62 @@ export function App() {
         const first = res.prs[0];
         if (first) {
           setSelectedPr(first.number);
-          const diffArgs = targetRepo
-            ? { repoPath: targetRepo, number: first.number }
-            : { number: first.number };
-          const prDiff = await callStudioTool<StudioPrDiff>('studio_pr_diff', diffArgs);
-          setActiveDiff(prDiff.diff || '');
-          setDiffTitle(`#${first.number} ${first.title}`);
-          setDiffSubtitle(`${first.author} · ${first.headRefName} → ${first.baseRefName}`);
+          await loadPrDiff(targetRepo, first, bypassCache);
         } else {
           setActiveDiff('');
           setDiffTitle(`No ${state} pull requests`);
           setDiffSubtitle('');
+          setActiveExternalUrl(undefined);
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
         setPrs([]);
         setActiveDiff('');
+        setActiveExternalUrl(undefined);
       } finally {
         setLoading(false);
       }
     },
-    [],
+    [loadPrDiff],
   );
 
-  const refreshActiveTab = useCallback(() => {
-    if (tab === 'changes') void loadStatusAndDiff(repoPath);
-    else if (tab === 'commits') void loadCommits(repoPath);
-    else if (tab === 'worktrees') void loadWorktrees(repoPath);
-    else if (tab === 'prs') void loadPrs(repoPath, prState);
-  }, [tab, repoPath, prState, loadStatusAndDiff, loadCommits, loadWorktrees, loadPrs]);
+  const refreshActiveTab = useCallback(
+    (bypassCache = true) => {
+      if (bypassCache) diffCacheRef.current.clear();
+      if (tab === 'changes') void loadStatusAndDiff(repoPath, bypassCache);
+      else if (tab === 'commits') void loadCommits(repoPath, bypassCache);
+      else if (tab === 'worktrees') void loadWorktrees(repoPath);
+      else if (tab === 'prs') void loadPrs(repoPath, prState, bypassCache);
+    },
+    [tab, repoPath, prState, loadStatusAndDiff, loadCommits, loadWorktrees, loadPrs],
+  );
 
   useEffect(() => {
-    refreshActiveTab();
+    refreshActiveTab(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, repoPath, prState]);
 
   const selectRepo = (next: string) => {
     const clean = next.trim();
+    diffCacheRef.current.clear();
     setRepoInput(clean);
     setRepoPath(clean);
     setShowPathInput(false);
-    try {
-      if (clean) localStorage.setItem(REPO_KEY, clean);
-      else localStorage.removeItem(REPO_KEY);
-    } catch {
-      // ignore
-    }
+    setHasRepoOverride(false);
   };
 
   const applyRepoPath = async (next: string) => {
     const clean = next.trim();
+    diffCacheRef.current.clear();
     setRepoInput(clean);
     if (!clean) {
-      selectRepo('');
+      try {
+        localStorage.removeItem(REPO_KEY);
+      } catch {
+        // ignore
+      }
+      setHasRepoOverride(false);
+      await discoverRepos(workspaceRoots, workspaceRoots[0] || '');
       return;
     }
     try {
@@ -330,20 +455,35 @@ export function App() {
     } catch {
       // ignore
     }
+    setHasRepoOverride(true);
     await discoverRepos([clean], clean);
   };
 
+  const resetToWorkspace = async () => {
+    diffCacheRef.current.clear();
+    try {
+      localStorage.removeItem(REPO_KEY);
+    } catch {
+      // ignore
+    }
+    setHasRepoOverride(false);
+    setShowPathInput(false);
+    await discoverRepos(workspaceRoots, workspaceRoots[0] || '');
+  };
+
   const handleSelectFile = useCallback(
-    async (file: string | null) => {
-      setSelectedFile(file);
-      setLoading(true);
+    async (fileRef: SelectedFileRef | null) => {
+      setSelectedFile(fileRef);
+      const cacheKey = `file:${repoPath}:${fileRef ? `${fileRef.path}:${fileRef.staged ? 's' : 'u'}` : 'all'}`;
+      const isCached = diffCacheRef.current.has(cacheKey);
+      if (!isCached) setLoading(true);
       setError(null);
       try {
-        await loadDiffForFile(repoPath, file);
+        await loadDiffForFile(repoPath, fileRef);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       } finally {
-        setLoading(false);
+        if (!isCached) setLoading(false);
       }
     },
     [loadDiffForFile, repoPath],
@@ -352,41 +492,37 @@ export function App() {
   const handleSelectCommit = useCallback(
     async (commit: CommitItem) => {
       setSelectedCommit(commit.sha);
-      setLoading(true);
+      const cacheKey = `commit:${repoPath}:${commit.sha}`;
+      const isCached = diffCacheRef.current.has(cacheKey);
+      if (!isCached) setLoading(true);
       setError(null);
       try {
-        const args = repoPath ? { repoPath, commit: commit.sha } : { commit: commit.sha };
-        const show = await callStudioTool<StudioShow>('studio_show', args);
-        setActiveDiff(show.diff || '');
-        setDiffTitle(show.subject);
-        setDiffSubtitle(`${commit.shortSha} · ${show.author} · ${show.date}`);
+        await loadCommitDiff(repoPath, commit);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       } finally {
-        setLoading(false);
+        if (!isCached) setLoading(false);
       }
     },
-    [repoPath],
+    [loadCommitDiff, repoPath],
   );
 
   const handleSelectPr = useCallback(
     async (pr: PrItem) => {
       setSelectedPr(pr.number);
-      setLoading(true);
+      const cacheKey = `pr:${repoPath}:${pr.number}`;
+      const isCached = diffCacheRef.current.has(cacheKey);
+      if (!isCached) setLoading(true);
       setError(null);
       try {
-        const args = repoPath ? { repoPath, number: pr.number } : { number: pr.number };
-        const res = await callStudioTool<StudioPrDiff>('studio_pr_diff', args);
-        setActiveDiff(res.diff || '');
-        setDiffTitle(`#${pr.number} ${pr.title}`);
-        setDiffSubtitle(`${pr.author} · ${pr.headRefName} → ${pr.baseRefName}`);
+        await loadPrDiff(repoPath, pr);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       } finally {
-        setLoading(false);
+        if (!isCached) setLoading(false);
       }
     },
-    [repoPath],
+    [loadPrDiff, repoPath],
   );
 
   const filteredFiles = useMemo(() => {
@@ -396,14 +532,18 @@ export function App() {
     return list.filter((f) => f.path.toLowerCase().includes(q) || f.label.toLowerCase().includes(q));
   }, [status, filter]);
 
-  const { stagedFiles, unstagedFiles } = useMemo(() => {
+  const { stagedFiles, unstagedFiles, flatChangeRefs } = useMemo(() => {
     const staged: StatusFile[] = [];
     const unstaged: StatusFile[] = [];
     for (const f of filteredFiles) {
       if (f.staged) staged.push(f);
       if (f.unstaged || f.untracked || !f.staged) unstaged.push(f);
     }
-    return { stagedFiles: staged, unstagedFiles: unstaged };
+    const flat: SelectedFileRef[] = [
+      ...staged.map((f) => ({ path: f.path, staged: true })),
+      ...unstaged.map((f) => ({ path: f.path, staged: false })),
+    ];
+    return { stagedFiles: staged, unstagedFiles: unstaged, flatChangeRefs: flat };
   }, [filteredFiles]);
 
   const filteredCommits = useMemo(() => {
@@ -456,23 +596,27 @@ export function App() {
         filterInputRef.current?.focus();
       } else if (e.key === 'r') {
         e.preventDefault();
-        refreshActiveTab();
+        refreshActiveTab(true);
       } else if (e.key === 'u' && tab !== 'worktrees') {
         handleDiffStyle('unified');
       } else if (e.key === 's' && tab !== 'worktrees') {
         handleDiffStyle('split');
       } else if (e.key === 'j' || e.key === 'ArrowDown' || e.key === 'k' || e.key === 'ArrowUp') {
         const dir = e.key === 'j' || e.key === 'ArrowDown' ? 1 : -1;
-        if (tab === 'changes' && filteredFiles.length > 0) {
+        if (tab === 'changes' && flatChangeRefs.length > 0) {
           e.preventDefault();
-          const curIdx = filteredFiles.findIndex((f) => f.path === selectedFile);
+          const curIdx = selectedFile
+            ? flatChangeRefs.findIndex(
+                (r) => r.path === selectedFile.path && r.staged === selectedFile.staged,
+              )
+            : -1;
           const nextIdx =
             curIdx === -1
               ? dir > 0
                 ? 0
-                : filteredFiles.length - 1
-              : (curIdx + dir + filteredFiles.length) % filteredFiles.length;
-          void handleSelectFile(filteredFiles[nextIdx].path);
+                : flatChangeRefs.length - 1
+              : (curIdx + dir + flatChangeRefs.length) % flatChangeRefs.length;
+          void handleSelectFile(flatChangeRefs[nextIdx]);
         } else if (tab === 'commits' && filteredCommits.length > 0) {
           e.preventDefault();
           const curIdx = filteredCommits.findIndex((c) => c.sha === selectedCommit);
@@ -497,7 +641,7 @@ export function App() {
     tab,
     refreshActiveTab,
     handleDiffStyle,
-    filteredFiles,
+    flatChangeRefs,
     selectedFile,
     handleSelectFile,
     filteredCommits,
@@ -517,9 +661,11 @@ export function App() {
   const handleDiffAction = async () => {
     let prompt = '';
     if (tab === 'changes') {
-      prompt = selectedFile
-        ? `Review the git diff for ${selectedFile} in ${repoMention}`
-        : `Review the current uncommitted diff in ${repoMention}`;
+      if (selectedFile) {
+        prompt = `Review the ${selectedFile.staged ? 'staged ' : ''}git diff for ${selectedFile.path} in ${repoMention}`;
+      } else {
+        prompt = `Review the current uncommitted diff in ${repoMention}`;
+      }
     } else if (tab === 'commits' && selectedCommit) {
       prompt = `Explain commit ${selectedCommit.slice(0, 7)} in ${repoMention}`;
     } else if (tab === 'prs' && selectedPr !== null) {
@@ -545,14 +691,18 @@ export function App() {
       ? repoBasename(repoPath)
       : 'Workspace';
 
-  const renderFileItem = (file: StatusFile) => {
+  const renderFileItem = (file: StatusFile, isStagedSection: boolean) => {
     const { name, dir } = splitFilePath(file.path);
+    const isActive =
+      selectedFile !== null &&
+      selectedFile.path === file.path &&
+      selectedFile.staged === isStagedSection;
     return (
       <button
-        key={`${file.path}-${file.staged ? 's' : 'u'}`}
+        key={`${file.path}:${isStagedSection ? 's' : 'u'}`}
         type="button"
-        className={selectedFile === file.path ? 'list-item active' : 'list-item'}
-        onClick={() => void handleSelectFile(file.path)}
+        className={isActive ? 'list-item active' : 'list-item'}
+        onClick={() => void handleSelectFile({ path: file.path, staged: isStagedSection })}
       >
         <div className="list-item-row">
           <span className={badgeClass(file)}>{badgeLetter(file)}</span>
@@ -566,6 +716,10 @@ export function App() {
   };
 
   const showGroupedChanges = stagedFiles.length > 0 && unstagedFiles.length > 0;
+  const isCleanTree = tab === 'changes' && !loading && (status?.files.length ?? 0) === 0;
+  const isNotGitRepo = Boolean(
+    error && /not a git repository|not a git repo/i.test(error),
+  );
 
   return (
     <div className="studio">
@@ -673,7 +827,7 @@ export function App() {
           <button
             type="button"
             className={loading ? 'btn-icon spinning' : 'btn-icon'}
-            onClick={refreshActiveTab}
+            onClick={() => refreshActiveTab(true)}
             disabled={loading}
             title="Refresh (r)"
             aria-label="Refresh"
@@ -717,6 +871,11 @@ export function App() {
           <button type="submit" className="btn-primary">
             Load
           </button>
+          {hasRepoOverride && workspaceRoots.length > 0 && (
+            <button type="button" className="btn-ghost" onClick={() => void resetToWorkspace()}>
+              Workspace
+            </button>
+          )}
           <button
             type="button"
             className="btn-ghost"
@@ -794,11 +953,11 @@ export function App() {
         )}
       </nav>
 
-      {error && (
+      {error && !isNotGitRepo && (
         <div className="error-banner" role="alert">
           <span className="error-text">{error}</span>
           <div className="error-actions">
-            <button type="button" className="btn-ghost" onClick={refreshActiveTab}>
+            <button type="button" className="btn-ghost" onClick={() => refreshActiveTab(true)}>
               Retry
             </button>
             <button
@@ -826,11 +985,61 @@ export function App() {
         </div>
       )}
 
-      {tab === 'worktrees' ? (
+      {isNotGitRepo ? (
+        <main className="workspace single">
+          <div className="empty-state empty-state--centered">
+            <svg
+              className="empty-icon"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="18" cy="18" r="3" />
+              <circle cx="6" cy="6" r="3" />
+              <path d="M6 21V9a9 9 0 0 0 9 9" />
+            </svg>
+            <p className="empty-title">Not a git repository</p>
+            <p className="empty-text">
+              {repoPath
+                ? `${repoBasename(repoPath)} isn't initialized with Git yet.`
+                : "This folder isn't initialized with Git yet."}
+            </p>
+            <div className="empty-actions">
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => setShowPathInput(true)}
+              >
+                Open folder
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={async () => {
+                  const ok = await sendToChat(
+                    `Initialize a git repository in ${repoMention}`,
+                  );
+                  showToast(ok ? 'Sent to chat' : 'Could not send prompt');
+                }}
+              >
+                Init with Milo
+              </button>
+            </div>
+          </div>
+        </main>
+      ) : tab === 'worktrees' ? (
         <main className="workspace single">
           {worktrees.length === 0 ? (
             <div className="empty-state">
-              {loading ? 'Loading worktrees…' : 'No worktrees found.'}
+              <p className="empty-text">
+                {loading ? 'Loading worktrees…' : 'No worktrees found.'}
+              </p>
             </div>
           ) : (
             <div className="cards-grid">
@@ -907,16 +1116,16 @@ export function App() {
                   onChange={(e) => setFilter(e.target.value)}
                   placeholder={
                     tab === 'changes'
-                      ? 'Filter files…'
+                      ? 'Filter files… (/)'
                       : tab === 'commits'
-                        ? 'Filter commits…'
-                        : 'Filter PRs…'
+                        ? 'Filter commits… (/)'
+                        : 'Filter PRs… (/)'
                   }
                 />
               </div>
             </div>
 
-            <div className="list">
+            <div className="list" ref={listRef}>
               {tab === 'changes' && (
                 <>
                   {filteredFiles.length > 0 && (
@@ -939,20 +1148,31 @@ export function App() {
                         <span>Staged</span>
                         <span className="tab-count">{stagedFiles.length}</span>
                       </div>
-                      {stagedFiles.map(renderFileItem)}
+                      {stagedFiles.map((f) => renderFileItem(f, true))}
                       <div className="list-section-label">
                         <span>Working tree</span>
                         <span className="tab-count">{unstagedFiles.length}</span>
                       </div>
-                      {unstagedFiles.map(renderFileItem)}
+                      {unstagedFiles.map((f) => renderFileItem(f, false))}
                     </>
                   ) : (
-                    filteredFiles.map(renderFileItem)
+                    filteredFiles.map((f) => renderFileItem(f, f.staged && !f.unstaged))
                   )}
 
                   {filteredFiles.length === 0 && (
                     <div className="empty-state">
-                      {loading ? 'Checking status…' : 'Working tree is clean.'}
+                      <p className="empty-text">
+                        {loading ? 'Checking status…' : 'Working tree is clean.'}
+                      </p>
+                      {isCleanTree && (
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          onClick={() => setTab('commits')}
+                        >
+                          View commits
+                        </button>
+                      )}
                     </div>
                   )}
                 </>
@@ -992,7 +1212,9 @@ export function App() {
                   ))}
                   {filteredCommits.length === 0 && (
                     <div className="empty-state">
-                      {loading ? 'Loading commits…' : 'No matching commits.'}
+                      <p className="empty-text">
+                        {loading ? 'Loading commits…' : 'No matching commits.'}
+                      </p>
                     </div>
                   )}
                 </>
@@ -1028,7 +1250,9 @@ export function App() {
                   ))}
                   {filteredPrs.length === 0 && (
                     <div className="empty-state">
-                      {loading ? 'Loading PRs…' : `No ${prState} PRs found.`}
+                      <p className="empty-text">
+                        {loading ? 'Loading PRs…' : `No ${prState} PRs found.`}
+                      </p>
                     </div>
                   )}
                 </>
@@ -1046,6 +1270,7 @@ export function App() {
             loading={loading}
             actionLabel={actionLabel}
             onAction={activeDiff ? () => void handleDiffAction() : undefined}
+            externalUrl={tab === 'prs' ? activeExternalUrl : undefined}
             onCopyPatch={
               activeDiff
                 ? () => {
@@ -1058,10 +1283,14 @@ export function App() {
             emptyMessage={
               loading
                 ? 'Loading diff…'
-                : tab === 'changes'
-                  ? 'No uncommitted diff for this selection.'
-                  : 'Select an item to inspect its diff.'
+                : isCleanTree
+                  ? 'No uncommitted changes.'
+                  : tab === 'changes'
+                    ? 'No diff for this selection.'
+                    : 'Select an item to inspect its diff.'
             }
+            emptyActionLabel={isCleanTree ? 'View commits' : undefined}
+            onEmptyAction={isCleanTree ? () => setTab('commits') : undefined}
           />
         </main>
       )}

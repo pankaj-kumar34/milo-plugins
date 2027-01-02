@@ -658,6 +658,127 @@ body,
   background: var(--studio-surface);
 }
 
+.diff-file-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--studio-border);
+  background: var(--studio-surface);
+  color: var(--studio-fg);
+  font-family: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 100ms ease;
+}
+
+.diff-file-card.collapsed .diff-file-header {
+  border-bottom: 0;
+}
+
+.diff-file-header:hover {
+  background: var(--studio-surface-hover);
+}
+
+.diff-file-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--studio-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  flex-shrink: 0;
+  color: var(--studio-muted);
+  transition: transform 120ms ease;
+}
+
+.chevron.closed {
+  transform: rotate(-90deg);
+}
+
+.file-jump-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--studio-border);
+  background: var(--studio-bg);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.file-jump-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-surface);
+  color: var(--studio-fg);
+  font-family: var(--studio-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 100ms ease, border-color 100ms ease;
+}
+
+.file-jump-chip:hover {
+  background: var(--studio-surface-hover);
+  border-color: color-mix(in srgb, var(--studio-fg) 25%, var(--studio-border));
+}
+
+.jump-stat {
+  color: var(--studio-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.empty-text {
+  margin: 0 0 10px;
+}
+
+.empty-state--centered {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 32px 20px;
+}
+
+.empty-icon {
+  color: var(--studio-muted);
+  opacity: 0.7;
+  margin-bottom: 10px;
+}
+
+.empty-title {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--studio-fg);
+}
+
+.empty-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+a.btn-icon {
+  text-decoration: none;
+}
+
 /* Worktrees grid */
 .cards-grid {
   padding: 12px;

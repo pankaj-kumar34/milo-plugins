@@ -33,6 +33,13 @@ function resolveRepo(args) {
   return raw || process.cwd();
 }
 
+async function requireLocalGitRepo(dir) {
+  if (!(await hasGitMarker(dir))) {
+    throw new Error(`not a git repository: ${dir}`);
+  }
+  return dir;
+}
+
 function describeStatusCode(code) {
   if (code === '??') return { label: 'Untracked', staged: false, unstaged: true, untracked: true };
   const x = code[0] || ' ';
@@ -153,7 +160,7 @@ async function studioRepos(args) {
 }
 
 async function studioStatus(args) {
-  const repoPath = resolveRepo(args);
+  const repoPath = await requireLocalGitRepo(resolveRepo(args));
   const out = await runCmd('git', ['status', '--porcelain=v1', '-b'], repoPath);
   const lines = out.split(/\r?\n/).filter(Boolean);
 
@@ -193,7 +200,7 @@ async function studioStatus(args) {
 }
 
 async function studioDiff(args) {
-  const repoPath = resolveRepo(args);
+  const repoPath = await requireLocalGitRepo(resolveRepo(args));
   const file = typeof args?.file === 'string' ? args.file.trim() : '';
   const stagedOnly = Boolean(args?.staged);
 
@@ -222,7 +229,7 @@ async function studioDiff(args) {
 }
 
 async function studioLog(args) {
-  const repoPath = resolveRepo(args);
+  const repoPath = await requireLocalGitRepo(resolveRepo(args));
   const rawLimit = Number(args?.limit ?? 30);
   const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 30;
   const fmt = '%H%x1f%h%x1f%an%x1f%ai%x1f%ar%x1f%s%x1e';
@@ -247,7 +254,7 @@ async function studioLog(args) {
 }
 
 async function studioShow(args) {
-  const repoPath = resolveRepo(args);
+  const repoPath = await requireLocalGitRepo(resolveRepo(args));
   const commit = typeof args?.commit === 'string' && args.commit.trim() ? args.commit.trim() : 'HEAD';
   const metaOut = await runCmd(
     'git',
@@ -267,7 +274,7 @@ async function studioShow(args) {
 }
 
 async function studioWorktrees(args) {
-  const repoPath = resolveRepo(args);
+  const repoPath = await requireLocalGitRepo(resolveRepo(args));
   const out = await runCmd('git', ['worktree', 'list', '--porcelain'], repoPath);
   const blocks = out.split(/\n\n+/).map((b) => b.trim()).filter(Boolean);
   const worktrees = blocks.map((block) => {
@@ -286,7 +293,7 @@ async function studioWorktrees(args) {
 }
 
 async function studioPrs(args) {
-  const repoPath = resolveRepo(args);
+  const repoPath = await requireLocalGitRepo(resolveRepo(args));
   const state = ['open', 'closed', 'merged', 'all'].includes(args?.state) ? args.state : 'open';
   let out = '';
   try {
@@ -349,7 +356,7 @@ async function studioPrs(args) {
 }
 
 async function studioPrDiff(args) {
-  const repoPath = resolveRepo(args);
+  const repoPath = await requireLocalGitRepo(resolveRepo(args));
   const number = Number(args?.number);
   if (!Number.isInteger(number) || number <= 0) {
     throw new Error('A valid positive PR number is required.');
