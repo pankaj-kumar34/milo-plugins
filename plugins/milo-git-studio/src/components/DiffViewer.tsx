@@ -7,6 +7,10 @@ interface DiffViewerProps {
   theme: ThemeMode;
   diffStyle: DiffStyle;
   onDiffStyleChange: (next: DiffStyle) => void;
+  wrapLines?: boolean;
+  onWrapLinesChange?: (next: boolean) => void;
+  ignoreWhitespace?: boolean;
+  onIgnoreWhitespaceChange?: (next: boolean) => void;
   title?: string;
   subtitle?: string;
   loading?: boolean;
@@ -17,6 +21,7 @@ interface DiffViewerProps {
   onAction?: () => void;
   onCopyPatch?: () => void;
   externalUrl?: string;
+  showShortcutsHint?: boolean;
 }
 
 interface ParsedFilePatch {
@@ -69,6 +74,10 @@ export function DiffViewer({
   theme,
   diffStyle,
   onDiffStyleChange,
+  wrapLines = false,
+  onWrapLinesChange,
+  ignoreWhitespace = false,
+  onIgnoreWhitespaceChange,
   title,
   subtitle,
   loading = false,
@@ -79,12 +88,16 @@ export function DiffViewer({
   onAction,
   onCopyPatch,
   externalUrl,
+  showShortcutsHint = false,
 }: DiffViewerProps) {
   const filePatches = useMemo(() => splitPatchByFile(patch), [patch]);
   const totals = useMemo(
     () =>
       filePatches.reduce(
-        (acc, f) => ({ additions: acc.additions + f.additions, deletions: acc.deletions + f.deletions }),
+        (acc, f) => ({
+          additions: acc.additions + f.additions,
+          deletions: acc.deletions + f.deletions,
+        }),
         { additions: 0, deletions: 0 },
       ),
     [filePatches],
@@ -93,11 +106,19 @@ export function DiffViewer({
   const isMultiFile = filePatches.length > 1;
 
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [copied, setCopied] = useState(false);
 
   // Reset collapse state when a new patch loads.
   useEffect(() => {
     setCollapsed(new Set());
   }, [patch]);
+
+  const handleCopy = () => {
+    if (!onCopyPatch) return;
+    onCopyPatch();
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1200);
+  };
 
   const toggleFile = (key: string) => {
     setCollapsed((prev) => {
@@ -135,11 +156,11 @@ export function DiffViewer({
       theme: { dark: 'pierre-dark' as const, light: 'pierre-light' as const },
       themeType: theme,
       diffStyle,
-      overflow: 'scroll' as const,
+      overflow: (wrapLines ? 'wrap' : 'scroll') as 'wrap' | 'scroll',
       diffIndicators: 'bars' as const,
       hunkSeparators: 'line-info' as const,
     }),
-    [theme, diffStyle],
+    [theme, diffStyle, wrapLines],
   );
 
   return (
@@ -155,10 +176,10 @@ export function DiffViewer({
             {hasStats && (
               <span
                 className="diff-stats"
-                aria-label={`${totals.additions} additions, ${totals.deletions} deletions`}
+                aria-label={`${totals.deletions} deletions, ${totals.additions} additions`}
               >
-                <span className="stat-add">+{totals.additions}</span>
                 <span className="stat-del">−{totals.deletions}</span>
+                <span className="stat-add">+{totals.additions}</span>
               </span>
             )}
           </div>
@@ -197,6 +218,58 @@ export function DiffViewer({
               Split
             </button>
           </div>
+          {onWrapLinesChange && (
+            <button
+              type="button"
+              className={wrapLines ? 'btn-icon active' : 'btn-icon'}
+              onClick={() => onWrapLinesChange(!wrapLines)}
+              aria-pressed={wrapLines}
+              title={wrapLines ? 'Disable line wrap (w)' : 'Wrap long lines (w)'}
+              aria-label="Toggle line wrap"
+            >
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <line x1="3" x2="21" y1="6" y2="6" />
+                <path d="M3 12h15a3 3 0 1 1 0 6h-4" />
+                <polyline points="16 16 14 18 16 20" />
+                <line x1="3" x2="10" y1="18" y2="18" />
+              </svg>
+            </button>
+          )}
+          {onIgnoreWhitespaceChange && (
+            <button
+              type="button"
+              className={ignoreWhitespace ? 'btn-icon active' : 'btn-icon'}
+              onClick={() => onIgnoreWhitespaceChange(!ignoreWhitespace)}
+              aria-pressed={ignoreWhitespace}
+              title={ignoreWhitespace ? 'Show whitespace changes' : 'Ignore whitespace changes (-w)'}
+              aria-label="Ignore whitespace changes"
+            >
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                <path d="M8 10h8" />
+              </svg>
+            </button>
+          )}
           {externalUrl && (
             <a
               className="btn-icon"
@@ -226,25 +299,41 @@ export function DiffViewer({
           {onCopyPatch && patch.trim() && (
             <button
               type="button"
-              className="btn-icon"
-              onClick={onCopyPatch}
-              title="Copy patch"
-              aria-label="Copy patch"
+              className={copied ? 'btn-icon copied' : 'btn-icon'}
+              onClick={handleCopy}
+              title={copied ? 'Copied' : 'Copy patch'}
+              aria-label={copied ? 'Copied' : 'Copy patch'}
             >
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-              </svg>
+              {copied ? (
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M20 6 9 17l-5-5" />
+                </svg>
+              ) : (
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                </svg>
+              )}
             </button>
           )}
           {actionLabel && onAction && (
@@ -281,16 +370,31 @@ export function DiffViewer({
         </div>
       )}
 
-      <div className={loading ? 'diff-body loading' : 'diff-body'}>
+      <div className={loading && filePatches.length > 0 ? 'diff-body loading' : 'diff-body'}>
         {filePatches.length === 0 ? (
-          <div className="empty-state">
-            <p className="empty-text">{emptyMessage}</p>
-            {emptyActionLabel && onEmptyAction && (
-              <button type="button" className="btn-ghost" onClick={onEmptyAction}>
-                {emptyActionLabel}
-              </button>
-            )}
-          </div>
+          loading ? (
+            <div className="skeleton-diff" aria-label="Loading diff">
+              <div className="skeleton-bar skeleton-bar--wide" />
+              <div className="skeleton-bar skeleton-bar--med" />
+              <div className="skeleton-bar skeleton-bar--full" />
+              <div className="skeleton-bar skeleton-bar--short" />
+            </div>
+          ) : (
+            <div className="empty-state empty-state--centered">
+              <p className="empty-text">{emptyMessage}</p>
+              {emptyActionLabel && onEmptyAction && (
+                <button type="button" className="btn-ghost" onClick={onEmptyAction}>
+                  {emptyActionLabel}
+                </button>
+              )}
+              {showShortcutsHint && (
+                <p className="shortcut-hint" aria-hidden="true">
+                  <kbd>j</kbd> <kbd>k</kbd> navigate · <kbd>s</kbd> split · <kbd>/</kbd> filter ·{' '}
+                  <kbd>r</kbd> refresh
+                </p>
+              )}
+            </div>
+          )
         ) : (
           filePatches.map((entry, idx) => {
             const key = `${entry.file}-${idx}`;
@@ -326,8 +430,8 @@ export function DiffViewer({
                       {entry.file}
                     </span>
                     <span className="diff-stats">
-                      {entry.additions > 0 && <span className="stat-add">+{entry.additions}</span>}
                       {entry.deletions > 0 && <span className="stat-del">−{entry.deletions}</span>}
+                      {entry.additions > 0 && <span className="stat-add">+{entry.additions}</span>}
                     </span>
                   </button>
                 )}

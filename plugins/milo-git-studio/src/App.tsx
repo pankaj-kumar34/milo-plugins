@@ -24,6 +24,12 @@ import {
 
 const REPO_KEY = 'milo-git-studio.repoOverride';
 const DIFF_STYLE_KEY = 'milo-git-studio.diffStyle';
+const WRAP_LINES_KEY = 'milo-git-studio.wrapLines';
+const IGNORE_WS_KEY = 'milo-git-studio.ignoreWhitespace';
+const SIDEBAR_WIDTH_KEY = 'milo-git-studio.sidebarWidth';
+const MIN_SIDEBAR_WIDTH = 180;
+const MAX_SIDEBAR_WIDTH = 460;
+const DEFAULT_SIDEBAR_WIDTH = 250;
 
 interface SelectedFileRef {
   path: string;
@@ -98,6 +104,20 @@ export function App() {
       return 'unified';
     }
   });
+  const [wrapLines, setWrapLines] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(WRAP_LINES_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [ignoreWhitespace, setIgnoreWhitespace] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(IGNORE_WS_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   const [status, setStatus] = useState<StudioStatus | null>(null);
   const [commits, setCommits] = useState<CommitItem[]>([]);
@@ -118,6 +138,51 @@ export function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY));
+      if (Number.isFinite(saved) && saved >= MIN_SIDEBAR_WIDTH && saved <= MAX_SIDEBAR_WIDTH) {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_SIDEBAR_WIDTH;
+  });
+  const [resizing, setResizing] = useState(false);
+
+  const handleResizeStart = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidth = sidebarWidth;
+      setResizing(true);
+      const onMove = (ev: PointerEvent) => {
+        const next = Math.min(
+          MAX_SIDEBAR_WIDTH,
+          Math.max(MIN_SIDEBAR_WIDTH, startWidth + (ev.clientX - startX)),
+        );
+        setSidebarWidth(next);
+      };
+      const onUp = (ev: PointerEvent) => {
+        const finalWidth = Math.min(
+          MAX_SIDEBAR_WIDTH,
+          Math.max(MIN_SIDEBAR_WIDTH, startWidth + (ev.clientX - startX)),
+        );
+        setResizing(false);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        try {
+          localStorage.setItem(SIDEBAR_WIDTH_KEY, String(finalWidth));
+        } catch {
+          // ignore
+        }
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    [sidebarWidth],
+  );
 
   const diffCacheRef = useRef<Map<string, CachedDiff>>(new Map());
   const filterInputRef = useRef<HTMLInputElement>(null);
@@ -133,6 +198,24 @@ export function App() {
     setDiffStyle(next);
     try {
       localStorage.setItem(DIFF_STYLE_KEY, next);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleWrapLines = useCallback((next: boolean) => {
+    setWrapLines(next);
+    try {
+      localStorage.setItem(WRAP_LINES_KEY, String(next));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleIgnoreWhitespace = useCallback((next: boolean) => {
+    setIgnoreWhitespace(next);
+    try {
+      localStorage.setItem(IGNORE_WS_KEY, String(next));
     } catch {
       // ignore
     }
@@ -227,7 +310,8 @@ export function App() {
 
   const loadDiffForFile = useCallback(
     async (targetRepo: string, fileRef: SelectedFileRef | null, bypassCache = false) => {
-      const cacheKey = `file:${targetRepo}:${fileRef ? `${fileRef.path}:${fileRef.staged ? 's' : 'u'}` : 'all'}`;
+      const wsFlag = ignoreWhitespace ? 'w1' : 'w0';
+      const cacheKey = `file:${targetRepo}:${wsFlag}:${fileRef ? `${fileRef.path}:${fileRef.staged ? 's' : 'u'}` : 'all'}`;
       if (!bypassCache) {
         const cached = diffCacheRef.current.get(cacheKey);
         if (cached) {
@@ -237,6 +321,7 @@ export function App() {
       }
       const args: Record<string, unknown> = {};
       if (targetRepo) args.repoPath = targetRepo;
+      if (ignoreWhitespace) args.ignoreWhitespace = true;
       if (fileRef) {
         args.file = fileRef.path;
         args.staged = fileRef.staged;
@@ -252,7 +337,7 @@ export function App() {
       diffCacheRef.current.set(cacheKey, entry);
       applyCachedDiff(entry);
     },
-    [applyCachedDiff],
+    [applyCachedDiff, ignoreWhitespace],
   );
 
   const loadStatusAndDiff = useCallback(
@@ -289,7 +374,8 @@ export function App() {
 
   const loadCommitDiff = useCallback(
     async (targetRepo: string, commit: CommitItem, bypassCache = false) => {
-      const cacheKey = `commit:${targetRepo}:${commit.sha}`;
+      const wsFlag = ignoreWhitespace ? 'w1' : 'w0';
+      const cacheKey = `commit:${targetRepo}:${wsFlag}:${commit.sha}`;
       if (!bypassCache) {
         const cached = diffCacheRef.current.get(cacheKey);
         if (cached) {
@@ -297,7 +383,9 @@ export function App() {
           return;
         }
       }
-      const args = targetRepo ? { repoPath: targetRepo, commit: commit.sha } : { commit: commit.sha };
+      const args: Record<string, unknown> = { commit: commit.sha };
+      if (targetRepo) args.repoPath = targetRepo;
+      if (ignoreWhitespace) args.ignoreWhitespace = true;
       const show = await callStudioTool<StudioShow>('studio_show', args);
       const entry: CachedDiff = {
         diff: show.diff || '',
@@ -307,7 +395,7 @@ export function App() {
       diffCacheRef.current.set(cacheKey, entry);
       applyCachedDiff(entry);
     },
-    [applyCachedDiff],
+    [applyCachedDiff, ignoreWhitespace],
   );
 
   const loadCommits = useCallback(
@@ -425,7 +513,25 @@ export function App() {
   useEffect(() => {
     refreshActiveTab(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, repoPath, prState]);
+  }, [tab, repoPath, prState, ignoreWhitespace]);
+
+  // Auto-refresh on panel focus / tab visibility change (debounced).
+  useEffect(() => {
+    let lastRefresh = 0;
+    const triggerRefresh = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastRefresh < 800) return;
+      lastRefresh = now;
+      refreshActiveTab(true);
+    };
+    window.addEventListener('focus', triggerRefresh);
+    document.addEventListener('visibilitychange', triggerRefresh);
+    return () => {
+      window.removeEventListener('focus', triggerRefresh);
+      document.removeEventListener('visibilitychange', triggerRefresh);
+    };
+  }, [refreshActiveTab]);
 
   const selectRepo = (next: string) => {
     const clean = next.trim();
@@ -601,6 +707,8 @@ export function App() {
         handleDiffStyle('unified');
       } else if (e.key === 's' && tab !== 'worktrees') {
         handleDiffStyle('split');
+      } else if (e.key === 'w' && tab !== 'worktrees') {
+        handleWrapLines(!wrapLines);
       } else if (e.key === 'j' || e.key === 'ArrowDown' || e.key === 'k' || e.key === 'ArrowUp') {
         const dir = e.key === 'j' || e.key === 'ArrowDown' ? 1 : -1;
         if (tab === 'changes' && flatChangeRefs.length > 0) {
@@ -641,6 +749,8 @@ export function App() {
     tab,
     refreshActiveTab,
     handleDiffStyle,
+    handleWrapLines,
+    wrapLines,
     flatChangeRefs,
     selectedFile,
     handleSelectFile,
@@ -787,6 +897,19 @@ export function App() {
                   </span>
                   <span className="branch-label">{status.branch}</span>
                 </>
+              )}
+              {status && (
+                <span
+                  className={
+                    status.files.length > 0 ? 'repo-health-dot dirty' : 'repo-health-dot clean'
+                  }
+                  title={
+                    status.files.length > 0
+                      ? `${status.files.length} uncommitted change${status.files.length === 1 ? '' : 's'}`
+                      : 'Working tree is clean'
+                  }
+                  aria-hidden="true"
+                />
               )}
             </button>
           )}
@@ -1090,7 +1213,10 @@ export function App() {
           )}
         </main>
       ) : (
-        <main className="workspace">
+        <main
+          className={resizing ? 'workspace resizing' : 'workspace'}
+          style={{ ['--sidebar-width' as string]: `${sidebarWidth}px` }}
+        >
           <aside className="sidebar">
             <div className="sidebar-head">
               <div className="filter-wrap">
@@ -1159,22 +1285,27 @@ export function App() {
                     filteredFiles.map((f) => renderFileItem(f, f.staged && !f.unstaged))
                   )}
 
-                  {filteredFiles.length === 0 && (
-                    <div className="empty-state">
-                      <p className="empty-text">
-                        {loading ? 'Checking status…' : 'Working tree is clean.'}
-                      </p>
-                      {isCleanTree && (
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          onClick={() => setTab('commits')}
-                        >
-                          View commits
-                        </button>
-                      )}
-                    </div>
-                  )}
+                  {filteredFiles.length === 0 &&
+                    (loading ? (
+                      <div className="skeleton-list" aria-label="Loading files">
+                        <div className="skeleton-row" />
+                        <div className="skeleton-row" />
+                        <div className="skeleton-row" />
+                      </div>
+                    ) : (
+                      <div className="empty-state">
+                        <p className="empty-text">Working tree is clean.</p>
+                        {isCleanTree && (
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            onClick={() => setTab('commits')}
+                          >
+                            View commits
+                          </button>
+                        )}
+                      </div>
+                    ))}
                 </>
               )}
 
@@ -1260,17 +1391,30 @@ export function App() {
             </div>
           </aside>
 
+          <div
+            className="resize-handle"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            onPointerDown={handleResizeStart}
+          />
+
           <DiffViewer
             patch={activeDiff}
             theme={theme}
             diffStyle={diffStyle}
             onDiffStyleChange={handleDiffStyle}
+            wrapLines={wrapLines}
+            onWrapLinesChange={handleWrapLines}
+            ignoreWhitespace={ignoreWhitespace}
+            onIgnoreWhitespaceChange={tab === 'changes' || tab === 'commits' ? handleIgnoreWhitespace : undefined}
             title={diffTitle}
             subtitle={diffSubtitle}
             loading={loading}
             actionLabel={actionLabel}
             onAction={activeDiff ? () => void handleDiffAction() : undefined}
             externalUrl={tab === 'prs' ? activeExternalUrl : undefined}
+            showShortcutsHint={!loading}
             onCopyPatch={
               activeDiff
                 ? () => {

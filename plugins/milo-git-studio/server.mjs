@@ -203,9 +203,11 @@ async function studioDiff(args) {
   const repoPath = await requireLocalGitRepo(resolveRepo(args));
   const file = typeof args?.file === 'string' ? args.file.trim() : '';
   const stagedOnly = Boolean(args?.staged);
+  const ignoreWhitespace = Boolean(args?.ignoreWhitespace);
 
   const buildArgs = (staged) => {
     const base = ['diff', '--color=never'];
+    if (ignoreWhitespace) base.push('-w');
     if (staged) base.push('--cached');
     if (file) base.push('--', file);
     return base;
@@ -262,7 +264,11 @@ async function studioShow(args) {
     repoPath,
   );
   const [subject, author, date] = metaOut.split('\x1f');
-  const diff = await runCmd('git', ['show', '--color=never', '--pretty=format:', commit], repoPath);
+  const ignoreWhitespace = Boolean(args?.ignoreWhitespace);
+  const showArgs = ['show', '--color=never', '--pretty=format:'];
+  if (ignoreWhitespace) showArgs.push('-w');
+  showArgs.push(commit);
+  const diff = await runCmd('git', showArgs, repoPath);
   return jsonResult({
     repoPath,
     commit,
@@ -399,6 +405,7 @@ const TOOLS = [
         repoPath: { type: 'string', description: 'Optional repository path.' },
         file: { type: 'string', description: 'Optional file path to diff.' },
         staged: { type: 'boolean', description: 'Return only staged changes when true.' },
+        ignoreWhitespace: { type: 'boolean', description: 'Ignore whitespace changes (-w).' },
       },
     },
   },
@@ -423,6 +430,7 @@ const TOOLS = [
       properties: {
         repoPath: { type: 'string', description: 'Optional repository path.' },
         commit: { type: 'string', description: 'Commit SHA or ref (default HEAD).' },
+        ignoreWhitespace: { type: 'boolean', description: 'Ignore whitespace changes (-w).' },
       },
       required: ['commit'],
     },
