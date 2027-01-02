@@ -502,6 +502,7 @@ const TOOLS = [
   {
     name: 'git_status',
     description: 'Show git branch and changed files for a repository as an interactive MCP App widget.',
+    annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object',
       properties: {
@@ -512,6 +513,7 @@ const TOOLS = [
   {
     name: 'git_log',
     description: 'Show recent git commits as a filterable interactive MCP App widget with Explain actions.',
+    annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object',
       properties: {
@@ -523,6 +525,7 @@ const TOOLS = [
   {
     name: 'git_worktrees',
     description: 'List git worktrees for a repository as an interactive MCP App widget.',
+    annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object',
       properties: {
@@ -533,6 +536,7 @@ const TOOLS = [
   {
     name: 'list_prs',
     description: 'List GitHub pull requests (requires gh CLI) as an interactive MCP App picker with Review PR actions.',
+    annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object',
       properties: {
@@ -544,6 +548,7 @@ const TOOLS = [
   {
     name: 'git_show',
     description: 'Show a commit summary and patch (read-only) as an interactive diff widget.',
+    annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object',
       properties: {
@@ -556,6 +561,7 @@ const TOOLS = [
   {
     name: 'git_diff',
     description: 'Show uncommitted git diff for a repository or single file (read-only) as an interactive diff widget.',
+    annotations: { readOnlyHint: true },
     inputSchema: {
       type: 'object',
       properties: {

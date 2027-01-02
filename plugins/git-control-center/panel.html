@@ -434,13 +434,20 @@
       const args = raw ? { repoPath: raw } : {};
       try {
         const res = await window.milo.callTool('git_status', args);
-        const out = res && res.output ? res.output : res;
+        let out = res && res.output ? res.output : res;
         if (!out || res?.isError) {
           liveStatus.classList.remove('visible');
           return;
         }
+        if (typeof out === 'string') {
+          try { out = JSON.parse(out); } catch {}
+        } else if (Array.isArray(out.content) && typeof out.content[0]?.text === 'string') {
+          try { out = JSON.parse(out.content[0].text); } catch {}
+        }
         const branch = typeof out.branch === 'string' && out.branch ? out.branch : '';
-        const files = Array.isArray(out.files) ? out.files.length : (typeof out.changed === 'number' ? out.changed : null);
+        const files = Array.isArray(out.files)
+          ? out.files.length
+          : (typeof out.count === 'number' ? out.count : (typeof out.changed === 'number' ? out.changed : null));
         if (!branch && files === null) {
           liveStatus.classList.remove('visible');
           return;
