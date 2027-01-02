@@ -138,6 +138,19 @@ function renderWidgetShell({ title, subtitle, filterPlaceholder, bodyHtml, empty
     padding: 0;
     background: var(--bg);
     color: var(--fg);
+    scrollbar-width: thin;
+    scrollbar-color: rgba(128, 134, 148, 0.35) transparent;
+  }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: rgba(128, 134, 148, 0.35);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(128, 134, 148, 0.55);
+  }
+  html, body {
     font-family: var(--sans);
     font-size: 12.5px;
     line-height: 1.4;
