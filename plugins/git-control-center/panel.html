@@ -275,7 +275,7 @@
 
     <div class="section-head">
       <p class="section-label">Prompts</p>
-      <span class="section-hint">Click any card to copy</span>
+      <span class="section-hint">Click any card to run in chat</span>
     </div>
 
     <div class="grid">
@@ -414,14 +414,28 @@
 
     for (const card of cards) {
       const state = card.querySelector('.copy-state');
+      const defaultLabel = state.textContent;
       card.addEventListener('click', async () => {
-        const ok = await copyText(buildPrompt(card.dataset.prompt));
+        const text = buildPrompt(card.dataset.prompt);
+        if (window.milo && typeof window.milo.sendPrompt === 'function') {
+          try {
+            await window.milo.sendPrompt(text, { submit: true });
+            card.classList.add('copied');
+            state.textContent = 'Sent';
+            setTimeout(() => {
+              card.classList.remove('copied');
+              state.textContent = defaultLabel;
+            }, 1200);
+            return;
+          } catch {}
+        }
+        const ok = await copyText(text);
         if (!ok) return;
         card.classList.add('copied');
         state.textContent = 'Copied';
         setTimeout(() => {
           card.classList.remove('copied');
-          state.textContent = 'Copy';
+          state.textContent = defaultLabel;
         }, 1200);
       });
     }
