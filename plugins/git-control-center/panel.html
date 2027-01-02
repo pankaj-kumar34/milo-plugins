@@ -2,11 +2,12 @@
 <html>
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <style>
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    padding: 24px 20px;
+    padding: clamp(16px, 3vw, 28px);
     background: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
@@ -15,11 +16,14 @@
   }
 
   .wrap {
-    max-width: 760px;
+    width: 100%;
+    max-width: 1120px;
+    margin: 0 auto;
   }
 
   .header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
@@ -67,8 +71,10 @@
 
   .section-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
+    gap: 4px 12px;
     margin: 20px 0 10px;
   }
   .repo-bar {
@@ -168,14 +174,24 @@
 
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 720px) {
+    .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 460px) {
+    .grid {
+      grid-template-columns: 1fr;
+    }
   }
   .card {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 13px 14px;
+    gap: 6px;
+    padding: 14px 15px;
     border-radius: 10px;
     border: 1px solid var(--border);
     background: var(--surface-subtle);
@@ -183,6 +199,7 @@
     font-family: inherit;
     text-align: left;
     cursor: pointer;
+    min-width: 0;
     transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
   }
   .card:hover {
@@ -200,6 +217,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
   }
   .card-icon {
     color: var(--accent);
@@ -211,35 +229,41 @@
     font-size: 13px;
     font-weight: 600;
     letter-spacing: -0.01em;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .card-arrow {
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1;
+    opacity: 0;
+    transform: translateX(-3px);
+    transition: opacity 140ms ease, transform 140ms ease, color 140ms ease;
+    flex-shrink: 0;
+  }
+  .card:hover .card-arrow,
+  .card:focus-visible .card-arrow {
+    opacity: 1;
+    transform: translateX(0);
+    color: var(--accent);
   }
   .card-prompt {
     font-size: 12px;
     color: var(--text-muted);
-    line-height: 1.4;
-    flex: 1;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
   }
-  .card-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-top: 8px;
-    border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-    font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-  .copy-state {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-family: var(--font-sans, system-ui, sans-serif);
-    font-size: 11px;
-  }
-  .card.copied {
+  .card.sent {
     border-color: var(--accent);
   }
-  .card.copied .copy-state {
+  .card.sent .card-arrow {
+    opacity: 1;
+    transform: translateX(0);
     color: var(--accent);
+    font-size: 11px;
     font-weight: 500;
   }
 </style>
@@ -295,9 +319,9 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg>
           </span>
           <span class="card-title">Status</span>
+          <span class="card-arrow" aria-hidden="true">&rarr;</span>
         </div>
         <span class="card-prompt">Show git status for this repo</span>
-        <div class="card-foot"><span>git_status</span><span class="copy-state">Copy</span></div>
       </button>
 
       <button class="card" type="button" data-prompt="Show recent commits in this repo">
@@ -306,9 +330,9 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M3 12h6m6 0h6"/></svg>
           </span>
           <span class="card-title">Commits</span>
+          <span class="card-arrow" aria-hidden="true">&rarr;</span>
         </div>
         <span class="card-prompt">Show recent commits in this repo</span>
-        <div class="card-foot"><span>git_log</span><span class="copy-state">Copy</span></div>
       </button>
 
       <button class="card" type="button" data-prompt="Explain commit HEAD in this repo">
@@ -317,9 +341,9 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15h6"/></svg>
           </span>
           <span class="card-title">Inspect commit</span>
+          <span class="card-arrow" aria-hidden="true">&rarr;</span>
         </div>
         <span class="card-prompt">Explain commit HEAD in this repo</span>
-        <div class="card-foot"><span>git_show</span><span class="copy-state">Copy</span></div>
       </button>
 
       <button class="card" type="button" data-prompt="Show the current git diff in this repo">
@@ -328,9 +352,9 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5h10M7 19h10"/></svg>
           </span>
           <span class="card-title">Working diff</span>
+          <span class="card-arrow" aria-hidden="true">&rarr;</span>
         </div>
         <span class="card-prompt">Show the current git diff in this repo</span>
-        <div class="card-foot"><span>git_diff</span><span class="copy-state">Copy</span></div>
       </button>
 
       <button class="card" type="button" data-prompt="List git worktrees for this repo">
@@ -339,9 +363,9 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm12-12a9 9 0 0 1-9 9"/></svg>
           </span>
           <span class="card-title">Worktrees</span>
+          <span class="card-arrow" aria-hidden="true">&rarr;</span>
         </div>
         <span class="card-prompt">List git worktrees for this repo</span>
-        <div class="card-foot"><span>git_worktrees</span><span class="copy-state">Copy</span></div>
       </button>
 
       <button class="card" type="button" data-prompt="List open PRs for this repo">
@@ -350,9 +374,9 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7M6 9v12"/></svg>
           </span>
           <span class="card-title">Pull requests</span>
+          <span class="card-arrow" aria-hidden="true">&rarr;</span>
         </div>
         <span class="card-prompt">List open PRs for this repo</span>
-        <div class="card-foot"><span>list_prs</span><span class="copy-state">Copy</span></div>
       </button>
     </div>
   </div>
@@ -466,30 +490,28 @@
     }
 
     for (const card of cards) {
-      const state = card.querySelector('.copy-state');
-      const defaultLabel = state.textContent;
+      const arrow = card.querySelector('.card-arrow');
+      let timer = null;
+      const flash = (label) => {
+        clearTimeout(timer);
+        card.classList.add('sent');
+        if (arrow) arrow.textContent = label;
+        timer = setTimeout(() => {
+          card.classList.remove('sent');
+          if (arrow) arrow.innerHTML = '&rarr;';
+        }, 1200);
+      };
       card.addEventListener('click', async () => {
         const text = buildPrompt(card.dataset.prompt);
         if (window.milo && typeof window.milo.sendPrompt === 'function') {
           try {
             await window.milo.sendPrompt(text, { submit: true });
-            card.classList.add('copied');
-            state.textContent = 'Sent';
-            setTimeout(() => {
-              card.classList.remove('copied');
-              state.textContent = defaultLabel;
-            }, 1200);
+            flash('Sent');
             return;
           } catch {}
         }
         const ok = await copyText(text);
-        if (!ok) return;
-        card.classList.add('copied');
-        state.textContent = 'Copied';
-        setTimeout(() => {
-          card.classList.remove('copied');
-          state.textContent = defaultLabel;
-        }, 1200);
+        if (ok) flash('Copied');
       });
     }
   </script>
