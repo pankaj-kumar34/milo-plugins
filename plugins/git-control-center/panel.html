@@ -242,33 +242,6 @@
     color: var(--accent);
     font-weight: 500;
   }
-
-  .footer {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px 18px;
-    margin-top: 20px;
-    padding-top: 14px;
-    border-top: 1px solid var(--border);
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-  .req {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .req code {
-    display: inline;
-    padding: 1px 5px;
-    border-radius: 4px;
-    border: 1px solid var(--border);
-    background: var(--surface-subtle);
-    color: var(--foreground);
-    font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 11px;
-  }
 </style>
 </head>
 <body>
@@ -381,11 +354,6 @@
         <span class="card-prompt">List open PRs for this repo</span>
         <div class="card-foot"><span>list_prs</span><span class="copy-state">Copy</span></div>
       </button>
-    </div>
-
-    <div class="footer">
-      <span class="req">Requires local <code>git</code> CLI</span>
-      <span class="req">Optional <code>gh</code> CLI for <code>list_prs</code></span>
     </div>
   </div>
 
