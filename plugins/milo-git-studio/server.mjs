@@ -64,6 +64,317 @@ function jsonResult(data) {
   };
 }
 
+const MAX_UI_RESOURCES = 40;
+const uiResources = new Map();
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function escapeAttrJson(value) {
+  return escapeHtml(JSON.stringify(value));
+}
+
+function storeUIResource(kind, html) {
+  const uri = `ui://milo-git-studio/${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  uiResources.set(uri, html);
+  if (uiResources.size > MAX_UI_RESOURCES) {
+    const oldest = uiResources.keys().next().value;
+    if (oldest) uiResources.delete(oldest);
+  }
+  return uri;
+}
+
+function widgetResult(kind, data, html) {
+  const uri = storeUIResource(kind, html);
+  return {
+    content: [{ type: 'text', text: JSON.stringify(data) }],
+    _meta: { ui: { resourceUri: uri } },
+  };
+}
+
+function renderWidgetShell({ title, subtitle, filterPlaceholder, bodyHtml, emptyText }) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff;
+    --surface: #f7f7f8;
+    --hover: rgba(0, 0, 0, 0.04);
+    --border: #e4e4e7;
+    --fg: #18181b;
+    --muted: #71717a;
+    --ok: #16a34a;
+    --warn: #d97706;
+    --danger: #dc2626;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    --sans: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1014;
+      --surface: #16181f;
+      --hover: rgba(255, 255, 255, 0.06);
+      --border: #262933;
+      --fg: #f4f4f5;
+      --muted: #8e95a2;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--sans);
+    font-size: 12.5px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .head-left { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .title { font-weight: 600; font-size: 12.5px; letter-spacing: -0.01em; white-space: nowrap; }
+  .subtitle { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .filter {
+    height: 26px;
+    width: 150px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--fg);
+    font-family: inherit;
+    font-size: 11.5px;
+    outline: 0;
+    flex-shrink: 0;
+  }
+  .filter:focus { border-color: var(--fg); }
+  .list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 10px;
+    border-top: 1px solid var(--border);
+    transition: background 100ms ease;
+  }
+  .row:first-child { border-top: 0; }
+  .row:hover { background: var(--hover); }
+  .row-main { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+  .row-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+  .primary { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mono { font-family: var(--mono); }
+  .meta { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .badge { font-family: var(--mono); font-size: 10px; font-weight: 600; width: 16px; text-align: center; flex-shrink: 0; color: var(--muted); }
+  .badge.M { color: var(--warn); }
+  .badge.A, .badge.U { color: var(--ok); }
+  .badge.D { color: var(--danger); }
+  .btn {
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--fg);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    flex-shrink: 0;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+  }
+  .btn:hover { background: var(--hover); }
+  .empty { padding: 14px 10px; text-align: center; color: var(--muted); font-size: 12px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="head-left">
+      <span class="title">${escapeHtml(title)}</span>
+      <span class="subtitle" title="${escapeHtml(subtitle)}">${escapeHtml(subtitle)}</span>
+    </div>
+    ${filterPlaceholder ? `<input class="filter" type="search" placeholder="${escapeHtml(filterPlaceholder)}" aria-label="${escapeHtml(filterPlaceholder)}" />` : ''}
+  </div>
+  <div class="list" id="rows">
+    ${bodyHtml || `<div class="empty">${escapeHtml(emptyText || 'No items')}</div>`}
+  </div>
+</div>
+<script>
+  const send = async (prompt, btn) => {
+    const label = btn.textContent;
+    try {
+      if (window.milo && typeof window.milo.sendPrompt === 'function') {
+        await window.milo.sendPrompt(prompt, { submit: true });
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(prompt);
+      }
+      btn.textContent = 'Sent';
+      setTimeout(() => { btn.textContent = label; }, 1100);
+    } catch {
+      btn.textContent = 'Copy failed';
+      setTimeout(() => { btn.textContent = label; }, 1100);
+    }
+  };
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-prompt]');
+    if (!btn) return;
+    send(JSON.parse(btn.dataset.prompt), btn);
+  });
+  const filterInput = document.querySelector('.filter');
+  const rows = Array.from(document.querySelectorAll('.row'));
+  if (filterInput) {
+    filterInput.addEventListener('input', () => {
+      const q = filterInput.value.trim().toLowerCase();
+      for (const row of rows) {
+        const hay = (row.dataset.search || '').toLowerCase();
+        row.classList.toggle('hidden', q !== '' && !hay.includes(q));
+      }
+      postSize();
+    });
+  }
+  const postSize = () => {
+    const h = Math.ceil(document.documentElement.scrollHeight || document.body.scrollHeight);
+    parent.postMessage({ type: 'milo:widget-resize', height: h }, '*');
+  };
+  new ResizeObserver(postSize).observe(document.body);
+  postSize();
+</script>
+</body>
+</html>`;
+}
+
+function buildStatusWidget(data) {
+  const repoName = path.basename(data.repoPath) || data.repoPath;
+  const sync = [data.ahead > 0 ? `↑${data.ahead}` : '', data.behind > 0 ? `↓${data.behind}` : ''].filter(Boolean).join(' ');
+  const subtitle = `${repoName} / ${data.branch}${sync ? ` · ${sync}` : ''} · ${data.files.length} changed`;
+  const rows = data.files.map((f) => {
+    const letter = f.untracked ? 'U' : f.code.includes('D') ? 'D' : f.code.includes('A') ? 'A' : f.code.includes('R') ? 'R' : 'M';
+    const prompt = `Review the ${f.staged && !f.unstaged ? 'staged ' : ''}git diff for ${f.path} in @${data.repoPath}`;
+    return `<div class="row" data-search="${escapeHtml(`${f.path} ${f.label}`)}">
+      <div class="row-main">
+        <span class="badge ${letter}">${letter}</span>
+        <div class="row-text">
+          <span class="primary mono" title="${escapeHtml(f.path)}">${escapeHtml(f.path)}</span>
+          <span class="meta">${escapeHtml(f.label)}</span>
+        </div>
+      </div>
+      <button class="btn" type="button" data-prompt="${escapeAttrJson(prompt)}">Review</button>
+    </div>`;
+  }).join('');
+  return renderWidgetShell({
+    title: 'Git Status',
+    subtitle,
+    filterPlaceholder: data.files.length > 5 ? 'Filter files…' : '',
+    bodyHtml: rows,
+    emptyText: 'Working tree is clean.',
+  });
+}
+
+function buildLogWidget(data) {
+  const repoName = path.basename(data.repoPath) || data.repoPath;
+  const subtitle = `${repoName} · ${data.commits.length} commit${data.commits.length === 1 ? '' : 's'}`;
+  const rows = data.commits.map((c) => {
+    const prompt = `Explain commit ${c.shortSha} in @${data.repoPath}`;
+    return `<div class="row" data-search="${escapeHtml(`${c.shortSha} ${c.subject} ${c.author}`)}">
+      <div class="row-main">
+        <span class="chip">${escapeHtml(c.shortSha)}</span>
+        <div class="row-text">
+          <span class="primary" title="${escapeHtml(c.subject)}">${escapeHtml(c.subject)}</span>
+          <span class="meta">${escapeHtml(c.author)} · ${escapeHtml(c.relativeDate)}</span>
+        </div>
+      </div>
+      <button class="btn" type="button" data-prompt="${escapeAttrJson(prompt)}">Explain</button>
+    </div>`;
+  }).join('');
+  return renderWidgetShell({
+    title: 'Git Log',
+    subtitle,
+    filterPlaceholder: data.commits.length > 4 ? 'Filter commits…' : '',
+    bodyHtml: rows,
+    emptyText: 'No commits found.',
+  });
+}
+
+function buildWorktreesWidget(data) {
+  const repoName = path.basename(data.repoPath) || data.repoPath;
+  const subtitle = `${repoName} · ${data.worktrees.length} worktree${data.worktrees.length === 1 ? '' : 's'}`;
+  const rows = data.worktrees.map((wt) => {
+    const label = wt.branch || (wt.detached ? 'detached' : 'bare');
+    const prompt = `Show git status for @${wt.path}`;
+    return `<div class="row" data-search="${escapeHtml(`${label} ${wt.path} ${wt.head}`)}">
+      <div class="row-main">
+        <span class="chip">${escapeHtml(String(wt.head || '').slice(0, 7))}</span>
+        <div class="row-text">
+          <span class="primary mono">${escapeHtml(label)}</span>
+          <span class="meta mono" title="${escapeHtml(wt.path)}">${escapeHtml(wt.path)}</span>
+        </div>
+      </div>
+      <button class="btn" type="button" data-prompt="${escapeAttrJson(prompt)}">Status</button>
+    </div>`;
+  }).join('');
+  return renderWidgetShell({
+    title: 'Worktrees',
+    subtitle,
+    filterPlaceholder: '',
+    bodyHtml: rows,
+    emptyText: 'No worktrees found.',
+  });
+}
+
+function buildPrsWidget(data) {
+  const repoName = path.basename(data.repoPath) || data.repoPath;
+  const subtitle = `${repoName} · ${data.state} · ${data.prs.length}`;
+  const rows = data.prs.map((pr) => {
+    const prompt = `Review PR #${pr.number} in @${data.repoPath}`;
+    return `<div class="row" data-search="${escapeHtml(`#${pr.number} ${pr.title} ${pr.author} ${pr.headRefName}`)}">
+      <div class="row-main">
+        <span class="chip">#${escapeHtml(pr.number)}</span>
+        <div class="row-text">
+          <span class="primary" title="${escapeHtml(pr.title)}">${escapeHtml(pr.title)}</span>
+          <span class="meta">${escapeHtml(pr.author)} · ${escapeHtml(pr.headRefName)}${pr.isDraft ? ' · Draft' : ''}</span>
+        </div>
+      </div>
+      <button class="btn" type="button" data-prompt="${escapeAttrJson(prompt)}">Review</button>
+    </div>`;
+  }).join('');
+  return renderWidgetShell({
+    title: 'Pull Requests',
+    subtitle,
+    filterPlaceholder: data.prs.length > 4 ? 'Filter PRs…' : '',
+    bodyHtml: rows,
+    emptyText: `No ${data.state} pull requests.`,
+  });
+}
+
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'target', '.next', '.cache', 'vendor']);
 
 async function hasGitMarker(dir) {
@@ -196,7 +507,8 @@ async function studioStatus(args) {
     files.push({ path: filePath, code, ...meta });
   }
 
-  return jsonResult({ repoPath, branch, upstream, ahead, behind, files });
+  const data = { repoPath, branch, upstream, ahead, behind, files };
+  return widgetResult('status', data, buildStatusWidget(data));
 }
 
 async function studioDiff(args) {
@@ -252,7 +564,8 @@ async function studioLog(args) {
       };
     });
 
-  return jsonResult({ repoPath, commits });
+  const data = { repoPath, commits };
+  return widgetResult('log', data, buildLogWidget(data));
 }
 
 async function studioShow(args) {
@@ -295,7 +608,8 @@ async function studioWorktrees(args) {
     return item;
   });
 
-  return jsonResult({ repoPath, worktrees });
+  const data = { repoPath, worktrees };
+  return widgetResult('worktrees', data, buildWorktreesWidget(data));
 }
 
 async function studioPrs(args) {
@@ -358,7 +672,8 @@ async function studioPrs(args) {
     isDraft: Boolean(p.isDraft),
   }));
 
-  return jsonResult({ repoPath, state, prs });
+  const data = { repoPath, state, prs };
+  return widgetResult('prs', data, buildPrsWidget(data));
 }
 
 async function studioPrDiff(args) {
@@ -489,11 +804,18 @@ rl.on('line', async (line) => {
     if (req.method === 'initialize') {
       result = {
         protocolVersion: '2024-11-05',
-        capabilities: { tools: {} },
+        capabilities: { tools: {}, resources: {} },
         serverInfo: { name: 'milo-git-studio', version: '0.1.0' },
       };
     } else if (req.method === 'tools/list') {
       result = { tools: TOOLS };
+    } else if (req.method === 'resources/read') {
+      const uri = String(req.params?.uri || '');
+      const html = uiResources.get(uri);
+      if (!html) throw new Error(`Resource not found: ${uri}`);
+      result = {
+        contents: [{ uri, mimeType: 'text/html', text: html }],
+      };
     } else if (req.method === 'tools/call') {
       const name = req.params?.name;
       const args = req.params?.arguments || {};

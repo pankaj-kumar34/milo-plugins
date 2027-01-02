@@ -4,6 +4,8 @@ Official collection of zero-dependency **MCP App** plugins for [Milo](https://gi
 
 Each plugin renders interactive inline `ui://` widgets inside Milo chat via `WidgetCard` → `milo-sandbox://` and includes a side-pane quick reference panel.
 
+- **Build your own plugin:** See [PLUGIN_GUIDELINES.md](./PLUGIN_GUIDELINES.md) for manifest schema, `window.milo` bridge API, MCP App `ui://` widget contract, limits, and CSS design tokens.
+
 ## Included Plugins
 
 | Plugin | Description | Requirements |
