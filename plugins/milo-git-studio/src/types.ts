@@ -224,7 +224,14 @@ function unwrapMcpPayload<T>(raw: unknown): T {
     }
     throw new Error('Tool call failed');
   }
-  const candidate = obj.output !== undefined ? obj.output : obj;
+  let candidate: unknown = obj.output !== undefined ? obj.output : obj;
+  // Unwrap MCP App widget wrapper ({ result: ..., _widget: ..., _note: ... })
+  if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+    const wrapped = candidate as Record<string, unknown>;
+    if ('_widget' in wrapped && wrapped.result !== undefined) {
+      candidate = wrapped.result;
+    }
+  }
   if (typeof candidate === 'string') {
     return JSON.parse(candidate) as T;
   }

@@ -1,6 +1,7 @@
 {
   "id": "milo-git-studio",
   "name": "Milo Git Studio",
+  "logo": "logo.svg",
   "description": "Rich React + @pierre/diffs Git & PR studio panel for Milo with live changes, commit explorer, worktrees, and GitHub PR diffs.",
   "suggestedPrompts": [
     "Review the current uncommitted diff in this repo",
