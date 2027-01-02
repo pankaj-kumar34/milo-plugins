@@ -1,0 +1,26 @@
+{
+  "id": "milo-git-studio",
+  "name": "Milo Git Studio",
+  "description": "Rich React + @pierre/diffs Git & PR studio panel for Milo with live changes, commit explorer, worktrees, and GitHub PR diffs.",
+  "suggestedPrompts": [
+    "Review the current uncommitted diff in this repo",
+    "Explain the most recent commit in this repo",
+    "List open PRs for this repo"
+  ],
+  "mcpServers": {
+    "milo-git-studio": {
+      "command": "node",
+      "args": ["${MILO_PLUGIN_ROOT}/server.mjs"]
+    }
+  },
+  "panels": [
+    {
+      "id": "studio",
+      "title": "Git Studio",
+      "description": "Full-featured Git & PR viewer powered by React and @pierre/diffs",
+      "icon": "git-branch",
+      "entry": "dist/index.html",
+      "defaultPinned": false
+    }
+  ]
+}

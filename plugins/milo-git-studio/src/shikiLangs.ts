@@ -1,0 +1,28 @@
+// Curated Shiki language loaders for Milo Git Studio's single-file bundle.
+// Keeps bundle size small and fast inside sandboxed iframes while covering common repos.
+export const bundledLanguages: Record<string, () => Promise<unknown>> = {
+  javascript: () => import('@shikijs/langs/javascript'),
+  js: () => import('@shikijs/langs/javascript'),
+  jsx: () => import('@shikijs/langs/jsx'),
+  typescript: () => import('@shikijs/langs/typescript'),
+  ts: () => import('@shikijs/langs/typescript'),
+  tsx: () => import('@shikijs/langs/tsx'),
+  json: () => import('@shikijs/langs/json'),
+  jsonc: () => import('@shikijs/langs/jsonc'),
+  html: () => import('@shikijs/langs/html'),
+  css: () => import('@shikijs/langs/css'),
+  markdown: () => import('@shikijs/langs/markdown'),
+  md: () => import('@shikijs/langs/markdown'),
+  go: () => import('@shikijs/langs/go'),
+  python: () => import('@shikijs/langs/python'),
+  py: () => import('@shikijs/langs/python'),
+  rust: () => import('@shikijs/langs/rust'),
+  rs: () => import('@shikijs/langs/rust'),
+  bash: () => import('@shikijs/langs/bash'),
+  sh: () => import('@shikijs/langs/bash'),
+  shell: () => import('@shikijs/langs/bash'),
+  yaml: () => import('@shikijs/langs/yaml'),
+  yml: () => import('@shikijs/langs/yaml'),
+  sql: () => import('@shikijs/langs/sql'),
+  diff: () => import('@shikijs/langs/diff'),
+};
